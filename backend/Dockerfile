@@ -1,18 +1,42 @@
-FROM gcc:9
+# syntax=docker/dockerfile:1
 
-RUN set -ex;                                                                      \
-    apt-get update;                                                               \
-    apt-get install -y cmake libzmq3-dev;                                         \
-    mkdir -p /usr/src;                                                            \
-    cd /usr/src;                                                                  \
-    curl -L https://github.com/zeromq/cppzmq/archive/v4.6.0.tar.gz | tar -zxf -;  \
-    cd /usr/src/cppzmq-4.6.0;                                                     \
-    cmake -D CPPZMQ_BUILD_TESTS:BOOL=OFF .; make; make install
+# ---- Build ------------------------------------------------------------------
+FROM debian:trixie AS build
 
-COPY . /usr/src/example
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends g++ cmake ninja-build libboost-dev \
+    && rm -rf /var/lib/apt/lists/*
 
-RUN set -ex;              \
-    cd /usr/src/example;  \
-    cmake .; make; make install
+WORKDIR /src
+COPY CMakeLists.txt CMakePresets.json ./
+COPY include include
+COPY src src
+COPY seed seed
 
-ENTRYPOINT ["relay_socket_server"]
+RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DRELAY_BUILD_TESTS=OFF \
+    && cmake --build build \
+    && cmake --install build --prefix /opt/relay --strip
+
+# ---- Runtime ----------------------------------------------------------------
+FROM debian:trixie-slim
+
+RUN useradd --system --create-home --home-dir /home/relay relay \
+    && mkdir -p /data \
+    && chown relay:relay /data
+
+COPY --from=build /opt/relay /opt/relay
+
+ENV RELAY_HOST=0.0.0.0 \
+    RELAY_PORT=8080 \
+    RELAY_DATA_DIR=/data \
+    RELAY_SEED_DIR=/opt/relay/share/relay/seed \
+    RELAY_LOG_LEVEL=info
+
+USER relay
+VOLUME ["/data"]
+EXPOSE 8080
+
+HEALTHCHECK --interval=10s --timeout=3s --start-period=5s --retries=3 \
+    CMD bash -c 'exec 3<>/dev/tcp/127.0.0.1/${RELAY_PORT}' || exit 1
+
+ENTRYPOINT ["/opt/relay/bin/relay_socket_server"]

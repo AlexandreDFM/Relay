@@ -1,23 +1,27 @@
-#!/bin/bash
+#!/usr/bin/env bash
+# Configure and build the Relay server.
+#
+#   ./build.sh            debug build (build/debug)
+#   ./build.sh release    release build (build/release)
+#   ./build.sh asan       debug build with AddressSanitizer/UBSan
+#   ./build.sh -c [preset] remove the preset build directory first
+set -euo pipefail
 
-OUT_DIR="./build"
-BUILD_DIR="./build"
-SRC_DIR="./"
+cd "$(dirname "$0")"
 
-if [ ! -d $OUT_DIR ]; then
-    mkdir -p $BUILD_DIR
+clean=false
+if [[ "${1:-}" == "-c" ]]; then
+    clean=true
+    shift
+fi
+preset="${1:-debug}"
+
+if $clean; then
+    rm -rf "build/${preset}"
 fi
 
-while getopts "d" opt; do
-    case $opt in
-        d)
-            find $BUILD_DIR -mindepth 1 -maxdepth 1 ! -name '_cpm' ! -name '_deps' ! -name '.gitignore' -exec rm -rf {} +
-            ;;
-        *)
-            echo "Invalid option: -$OPTARG" >&2
-            exit 1
-            ;;
-    esac
-done
+cmake --preset "${preset}"
+cmake --build --preset "${preset}" --parallel
 
-cmake -S $SRC_DIR -B $BUILD_DIR
+echo
+echo "Built build/${preset}/relay_socket_server"

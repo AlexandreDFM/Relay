@@ -1,21 +1,6 @@
-cmake_minimum_required(VERSION 3.16)
+cmake_minimum_required(VERSION 3.25)
 
-project(Relay)
+project(Relay LANGUAGES CXX)
 
-########################################################################## #####
-# BUILD BACKEND SOCKET SERVER
-###############################################################################
-
-add_subdirectory(backend/)
-
-###############################################################################
-# BUILD BACKEND REWORK SOCKET SERVER
-###############################################################################
-
-# add_subdirectory(rework-socket-server/)
-
-###############################################################################
-# BUILD BACKEND HTTP SERVER
-###############################################################################
-
-# add_subdirectory(backend/)
+# Relay WebSocket server (backend/). The frontend is an Expo app built with pnpm.
+add_subdirectory(backend)
