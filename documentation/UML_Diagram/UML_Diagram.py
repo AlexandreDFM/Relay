@@ -1,4 +1,9 @@
+from pathlib import Path
+
 from graphviz import Digraph
+
+# Diagrams are rendered next to this script
+OUTPUT_DIR = Path(__file__).resolve().parent
 
 # Create UML Class Diagram
 class_diagram = Digraph('ClassDiagram', format='png')
@@ -34,9 +39,9 @@ classes = {
 
 # Add classes to diagram
 for class_name, elements in classes.items():
-    attributes = "\l".join(elements["attributes"]) + "\l"
-    methods = "\l".join(elements["methods"]) + "\l"
-    class_diagram.node(class_name, f"{class_name}\n\n{attributes}\n{methods}", shape='record')
+    attributes = "\\l".join(elements["attributes"]) + "\\l"
+    methods = "\\l".join(elements["methods"]) + "\\l"
+    class_diagram.node(class_name, f"{{{class_name}|{attributes}|{methods}}}", shape='record')
 
 # Define relationships
 class_diagram.edge("User", "ChatRoom", label="joins", arrowhead="vee")
@@ -47,8 +52,8 @@ class_diagram.edge("ChatRoom", "Server", label="hosted by", arrowhead="vee")
 class_diagram.edge("Server", "Database", label="accesses", arrowhead="vee")
 
 # Generate UML Class Diagram
-class_diagram_path = 'c:\\Users\\AlexandreDFM\\desktop\\UML_Class_Diagram.pngUML_Class_Diagram.png'
-class_diagram.render(filename=class_diagram_path)
+class_diagram_path = OUTPUT_DIR / 'UML_Class_Diagram'
+class_diagram.render(filename=str(class_diagram_path), cleanup=True)
 
 # Create UML Activity Diagram
 activity_diagram = Digraph('ActivityDiagram', format='png')
@@ -75,7 +80,5 @@ activity_diagram.edge("Store", "Display")
 activity_diagram.edge("Display", "End")
 
 # Generate UML Activity Diagram
-activity_diagram_path = 'c:\\Users\\AlexandreDFM\\desktop\\UML_Class_Diagram.png'
-activity_diagram.render(filename=activity_diagram_path)
-
-class_diagram_path, activity_diagram_path
+activity_diagram_path = OUTPUT_DIR / 'UML_Activity_Diagram'
+activity_diagram.render(filename=str(activity_diagram_path), cleanup=True)

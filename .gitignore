@@ -46,3 +46,15 @@ MinSizeRel/
 *.log
 *.tmp
 *.swp
+
+# Relay runtime data (created from backend/seed on first launch)
+backend/Database/
+/data/
+*.db
+*.db-journal
+
+# Environment files
+.env
+.env.*
+!.env.example
+!*.template

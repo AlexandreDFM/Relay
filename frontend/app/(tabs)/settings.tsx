@@ -11,20 +11,18 @@ import { Ionicons } from "@expo/vector-icons";
 import { TouchableOpacity } from "react-native";
 import { useAuth } from "@/context/AuthProvider";
 
-const initialUser = {
-    username: "HyunChul Joe",
-    password: "MyPasswordIsReallyStrong",
-    email: "joh@kmu.ac.kr",
-};
-
 type UserField = "username" | "password" | "email";
 
 export default function SettingsScreen() {
     const colorScheme = useColorScheme();
 
-    const { clearUser } = useAuth();
+    const { user: authUser, clearUser } = useAuth();
     const [newData, setNewData] = useState("");
-    const [user, setUser] = useState(initialUser);
+    const [user, setUser] = useState({
+        username: authUser?.name ?? "",
+        password: "",
+        email: authUser?.email ?? "",
+    });
     const [showPassword, setShowPassword] = useState(false);
     const [editingField, setEditingField] = useState<UserField | null>(null);
     const [modalVisibleDelete, setModalVisibleDelete] = useState(false);

@@ -19,8 +19,8 @@ import relayLogoFull from "@/assets/images/logos/relay-logo-full.png";
 export default function LoginScreen() {
     const { setUser } = useAuth();
     const colorScheme = useColorScheme();
-    const [email, setEmail] = useState("Bob");
-    const [password, setPassword] = useState("pass");
+    const [email, setEmail] = useState("");
+    const [password, setPassword] = useState("");
     const { connectClient } = useServerManager();
 
     const login = async () => {
