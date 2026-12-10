@@ -3,7 +3,7 @@ import { FlatList, Pressable, Text, View } from "react-native";
 
 import { Avatar, Button, EmptyState } from "@/components/ui";
 import { localeOf, useT } from "@/lib/i18n";
-import { chatDisplayName, parseDate } from "@/lib/protocol";
+import { channelDisplayName, parseDate } from "@/lib/protocol";
 import { usePreferences } from "@/store/preferences";
 import { useRelay } from "@/store/relay";
 
@@ -14,7 +14,7 @@ export default function NotificationsScreen() {
     const notifications = useRelay((state) => state.notifications);
     const users = useRelay((state) => state.users);
     const servers = useRelay((state) => state.servers);
-    const chats = useRelay((state) => state.chats);
+    const channels = useRelay((state) => state.channels);
     const clear = useRelay((state) => state.clearNotifications);
 
     return (
@@ -25,13 +25,13 @@ export default function NotificationsScreen() {
                 ListEmptyComponent={<EmptyState>{t("notifications.empty")}</EmptyState>}
                 renderItem={({ item }) => {
                     const author = users[item.authorId]?.name ?? `#${item.authorId}`;
-                    const chat = chats[item.chatId];
+                    const channel = channels[item.channelId];
                     return (
                         <Pressable
                             accessibilityRole="button"
                             onPress={() => {
                                 router.back();
-                                router.push({ pathname: "/chats/[chatId]", params: { chatId: item.chatId } });
+                                router.push({ pathname: "/chats/[chatId]", params: { chatId: item.channelId } });
                             }}
                             className="flex-row gap-3 px-4 py-3 active:bg-slate-100 dark:active:bg-slate-800"
                         >
@@ -40,9 +40,9 @@ export default function NotificationsScreen() {
                                 <Text className="font-semibold text-slate-900 dark:text-slate-100">
                                     {t("notifications.newMessage", { name: author })}
                                 </Text>
-                                {chat ? (
+                                {channel ? (
                                     <Text className="text-xs text-slate-500 dark:text-slate-400">
-                                        {chatDisplayName(chat, me?.id, users, servers)} ·{" "}
+                                        {channelDisplayName(channel, me?.id, users, servers)} ·{" "}
                                         {parseDate(item.createdAt).toLocaleTimeString(localeOf(language), {
                                             hour: "2-digit",
                                             minute: "2-digit",

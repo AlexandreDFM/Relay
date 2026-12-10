@@ -11,7 +11,7 @@ export default function ProfileScreen() {
     const user = useRelay((state) => state.user);
     const connection = useRelay((state) => state.connection);
     const serverCount = useRelay((state) => Object.keys(state.servers).length);
-    const chatCount = useRelay((state) => Object.keys(state.chats).length);
+    const chatCount = useRelay((state) => Object.keys(state.channels).length);
     const online = connection === "open";
 
     return (

@@ -16,18 +16,28 @@ import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { Button, TextField } from "@/components/ui";
 import { useT, type TranslationKey } from "@/lib/i18n";
 import { RelayError } from "@/lib/protocol";
-import { canPersistCredentials } from "@/lib/storage";
 import { useRelay } from "@/store/relay";
 
 const logo = require("@/assets/images/logos/relay-logo-full.png");
 
+const MIN_PASSWORD = 8;
+
 function errorKey(error: unknown): TranslationKey | null {
     if (!(error instanceof RelayError)) return "auth.failed";
-    if (error.status === 401) return "auth.invalidCredentials";
-    if (error.status === 409) return "auth.nameTaken";
-    if (error.status === 0) return "connection.offline";
-    if (error.status === 400) return null; // the server message is more precise
-    return "auth.failed";
+    switch (error.code) {
+        case "UNAUTHORIZED":
+            return "auth.invalidCredentials";
+        case "CONFLICT":
+            return "auth.nameTaken";
+        case "RATE_LIMITED":
+            return "auth.rateLimited";
+        case "NETWORK":
+            return "connection.offline";
+        case "BAD_REQUEST":
+            return null; // the server message is more precise
+        default:
+            return "auth.failed";
+    }
 }
 
 /** Login and registration form. */
@@ -52,6 +62,10 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
     const submit = async () => {
         if (!canSubmit || busy) return;
+        if (isRegister && password.length < MIN_PASSWORD) {
+            setError(t("auth.passwordTooShort", { count: MIN_PASSWORD }));
+            return;
+        }
         if (isRegister && password !== confirmation) {
             setError(t("auth.passwordsDontMatch"));
             return;
@@ -85,7 +99,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                         <Text className="mb-8 text-center text-slate-500 dark:text-slate-400">{t("auth.tagline")}</Text>
 
                         {sessionExpired && !isRegister ? (
-                            <Text className="mb-4 text-center text-amber-600">{t("auth.invalidCredentials")}</Text>
+                            <Text className="mb-4 text-center text-amber-600">{t("auth.sessionExpired")}</Text>
                         ) : null}
 
                         <TextField
@@ -127,18 +141,14 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                             />
                         ) : null}
 
-                        {canPersistCredentials ? (
-                            <View className="mb-4 flex-row items-center justify-between">
-                                <Text className="flex-1 text-slate-700 dark:text-slate-300">
-                                    {t("auth.rememberMe")}
-                                </Text>
-                                <Switch
-                                    value={remember}
-                                    onValueChange={setRemember}
-                                    accessibilityLabel={t("auth.rememberMe")}
-                                />
-                            </View>
-                        ) : null}
+                        <View className="mb-4 flex-row items-center justify-between">
+                            <Text className="flex-1 text-slate-700 dark:text-slate-300">{t("auth.rememberMe")}</Text>
+                            <Switch
+                                value={remember}
+                                onValueChange={setRemember}
+                                accessibilityLabel={t("auth.rememberMe")}
+                            />
+                        </View>
 
                         {error ? (
                             <Text accessibilityRole="alert" className="mb-4 text-center text-red-600 dark:text-red-400">

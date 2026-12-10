@@ -1,16 +1,16 @@
 import {
     decodeFrame,
     encodeRequest,
-    EVENT_STATUS,
-    Opcode,
     RelayError,
+    type Payload,
     type RelayEvent,
-    type ReplyBodies,
+    type ReplyData,
+    type RequestType,
 } from "./protocol";
 
 export type ConnectionState = "idle" | "connecting" | "authenticating" | "open" | "closed";
 
-type Send = <O extends Opcode>(opcode: O, ...args: (string | number)[]) => Promise<ReplyBodies[O]>;
+export type Send = <T extends RequestType>(type: T, payload: Payload<T>) => Promise<ReplyData<T>>;
 
 export interface RelayClientOptions {
     url: string;
@@ -19,7 +19,7 @@ export interface RelayClientOptions {
     minReconnectDelayMs?: number;
     maxReconnectDelayMs?: number;
     /**
-     * Runs on every (re)connection before queued requests are sent, e.g. to log in again.
+     * Runs on every (re)connection before queued requests are sent, e.g. to resume the session.
      * Requests must be sent through the given `send`, not through `request`.
      */
     onConnected?: (send: Send) => Promise<void> | void;
@@ -28,7 +28,7 @@ export interface RelayClientOptions {
 }
 
 interface Pending {
-    resolve: (body: Record<string, unknown>) => void;
+    resolve: (data: Record<string, unknown>) => void;
     reject: (error: RelayError) => void;
     timer: ReturnType<typeof setTimeout>;
 }
@@ -36,16 +36,17 @@ interface Pending {
 const OPEN = 1;
 
 /**
- * WebSocket client for the Relay protocol.
+ * WebSocket client for the Relay protocol v2.
  *
- * The server answers every request exactly once and in order, so replies are matched
- * with a FIFO queue. If a reply times out, the queue can no longer be trusted: the socket
- * is closed and every pending request fails, then the client reconnects.
+ * Each request carries an id and the server answers it exactly once with the same id, so
+ * replies can arrive in any order. Requests made while disconnected wait for the connection
+ * (up to the timeout); pending requests fail when the connection drops.
  */
 export class RelayClient {
     private ws: WebSocket | null = null;
     private state: ConnectionState = "idle";
-    private pending: Pending[] = [];
+    private pending = new Map<string, Pending>();
+    private nextId = 1;
     private readyWaiters: { resolve: () => void; reject: (e: RelayError) => void }[] = [];
     private eventListeners = new Set<(event: RelayEvent) => void>();
     private stateListeners = new Set<(state: ConnectionState) => void>();
@@ -81,17 +82,17 @@ export class RelayClient {
         this.reconnectTimer = null;
         this.ws?.close();
         this.ws = null;
-        this.failAll(new RelayError(0, "client stopped"));
+        this.failAll(new RelayError("NETWORK", "client stopped"));
         const waiters = this.readyWaiters;
         this.readyWaiters = [];
-        waiters.forEach((w) => w.reject(new RelayError(0, "client stopped")));
+        waiters.forEach((w) => w.reject(new RelayError("NETWORK", "client stopped")));
         this.setState("idle");
     }
 
     /** Sends a request once the connection is ready (after `onConnected`). */
-    async request<O extends Opcode>(opcode: O, ...args: (string | number)[]): Promise<ReplyBodies[O]> {
+    async request<T extends RequestType>(type: T, payload: Payload<T>): Promise<ReplyData<T>> {
         await this.waitReady();
-        return this.send(opcode, ...args);
+        return this.send(type, payload);
     }
 
     onEvent(listener: (event: RelayEvent) => void): () => void {
@@ -115,28 +116,24 @@ export class RelayClient {
 
     // ---- internals ----
 
-    private send = <O extends Opcode>(opcode: O, ...args: (string | number)[]): Promise<ReplyBodies[O]> => {
+    private send: Send = <T extends RequestType>(type: T, payload: Payload<T>): Promise<ReplyData<T>> => {
         const ws = this.ws;
-        if (!ws || ws.readyState !== OPEN) return Promise.reject(new RelayError(0, "not connected"));
+        if (!ws || ws.readyState !== OPEN) return Promise.reject(new RelayError("NETWORK", "not connected"));
 
-        return new Promise<ReplyBodies[O]>((resolve, reject) => {
-            const entry: Pending = {
-                resolve: (body) => resolve(body as unknown as ReplyBodies[O]),
-                reject,
-                timer: setTimeout(() => {
-                    // A missing reply desynchronizes the FIFO: start over.
-                    this.failAll(new RelayError(0, "request timed out"));
-                    ws.close();
-                }, this.timeoutMs),
-            };
-            this.pending.push(entry);
-            ws.send(encodeRequest(opcode, args));
+        const id = `c${this.nextId++}`;
+        return new Promise<ReplyData<T>>((resolve, reject) => {
+            const timer = setTimeout(() => {
+                this.pending.delete(id);
+                reject(new RelayError("NETWORK", "request timed out"));
+            }, this.timeoutMs);
+            this.pending.set(id, { resolve: (data) => resolve(data as unknown as ReplyData<T>), reject, timer });
+            ws.send(encodeRequest(id, type, payload));
         });
     };
 
     private waitReady(): Promise<void> {
         if (this.state === "open") return Promise.resolve();
-        if (!this.running) return Promise.reject(new RelayError(0, "client stopped"));
+        if (!this.running) return Promise.reject(new RelayError("NETWORK", "client stopped"));
         return new Promise((resolve, reject) => {
             const waiter = {
                 resolve: () => {
@@ -150,7 +147,7 @@ export class RelayClient {
             };
             const timer = setTimeout(() => {
                 this.readyWaiters = this.readyWaiters.filter((w) => w !== waiter);
-                reject(new RelayError(0, "server unreachable"));
+                reject(new RelayError("NETWORK", "server unreachable"));
             }, this.timeoutMs);
             this.readyWaiters.push(waiter);
         });
@@ -190,7 +187,7 @@ export class RelayClient {
         ws.onclose = () => {
             if (this.ws !== ws) return;
             this.ws = null;
-            this.failAll(new RelayError(0, "connection lost"));
+            this.failAll(new RelayError("NETWORK", "connection lost"));
             this.setState("closed");
             this.scheduleReconnect();
         };
@@ -200,24 +197,26 @@ export class RelayClient {
     }
 
     private handleFrame(frame: string): void {
-        let decoded;
+        let incoming;
         try {
-            decoded = decodeFrame(frame);
+            incoming = decodeFrame(frame);
         } catch {
             return;
         }
 
-        if (decoded.status === EVENT_STATUS) {
-            const event = decoded.body as unknown as RelayEvent;
+        if (incoming.kind === "event") {
+            const { event } = incoming;
             this.eventListeners.forEach((listener) => listener(event));
             return;
         }
 
-        const entry = this.pending.shift();
+        if (incoming.id === null) return;
+        const entry = this.pending.get(incoming.id);
         if (!entry) return;
+        this.pending.delete(incoming.id);
         clearTimeout(entry.timer);
-        if (decoded.status < 400) entry.resolve(decoded.body);
-        else entry.reject(new RelayError(decoded.status, String(decoded.body.error ?? "request failed")));
+        if (incoming.ok) entry.resolve(incoming.data);
+        else entry.reject(new RelayError(incoming.error.code, incoming.error.message));
     }
 
     private scheduleReconnect(): void {
@@ -233,7 +232,7 @@ export class RelayClient {
 
     private failAll(error: RelayError): void {
         const pending = this.pending;
-        this.pending = [];
+        this.pending = new Map();
         pending.forEach((entry) => {
             clearTimeout(entry.timer);
             entry.reject(error);

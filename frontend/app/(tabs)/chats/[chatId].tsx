@@ -2,6 +2,7 @@ import Ionicons from "@expo/vector-icons/Ionicons";
 import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+    ActivityIndicator,
     FlatList,
     KeyboardAvoidingView,
     Platform,
@@ -15,9 +16,9 @@ import {
 
 import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { useColors } from "@/components/theme";
-import { EmptyState } from "@/components/ui";
+import { ConfirmDialog, EmptyState } from "@/components/ui";
 import { localeOf, useT } from "@/lib/i18n";
-import { chatDisplayName, NO_SERVER, parseDate, type Message } from "@/lib/protocol";
+import { channelDisplayName, parseDate, type Message } from "@/lib/protocol";
 import { usePreferences } from "@/store/preferences";
 import { useRelay } from "@/store/relay";
 
@@ -28,18 +29,23 @@ export default function ChatScreen() {
     const colors = useColors();
     const language = usePreferences((state) => state.language);
     const params = useLocalSearchParams<{ chatId: string }>();
-    const chatId = Number(params.chatId);
+    const channelId = Number(params.chatId);
 
     const me = useRelay((state) => state.user);
-    const chat = useRelay((state) => state.chats[chatId]);
+    const channel = useRelay((state) => state.channels[channelId]);
     const users = useRelay((state) => state.users);
     const servers = useRelay((state) => state.servers);
-    const messages = useRelay((state) => state.messages[chatId]);
+    const messages = useRelay((state) => state.messages[channelId]);
+    const hasMore = useRelay((state) => state.hasMore[channelId] ?? false);
     const connection = useRelay((state) => state.connection);
-    const { loadMessages, sendMessage, editMessage, setActiveChat } = useRelay.getState();
+    const { loadMessages, loadOlderMessages, sendMessage, editMessage, deleteMessage, setActiveChannel } =
+        useRelay.getState();
 
     const [draft, setDraft] = useState("");
     const [editing, setEditing] = useState<Message | null>(null);
+    const [selected, setSelected] = useState<Message | null>(null);
+    const [deleting, setDeleting] = useState<Message | null>(null);
+    const [loadingOlder, setLoadingOlder] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
     const inputRef = useRef<TextInputInstance>(null);
@@ -47,25 +53,56 @@ export default function ChatScreen() {
     // Mark the conversation as read while it is on screen.
     useFocusEffect(
         useCallback(() => {
-            setActiveChat(chatId);
-            return () => setActiveChat(null);
-        }, [chatId, setActiveChat]),
+            setActiveChannel(channelId);
+            return () => setActiveChannel(null);
+        }, [channelId, setActiveChannel]),
     );
 
-    const chatExists = !!chat;
+    const channelExists = !!channel;
     useEffect(() => {
-        if (chatExists && connection === "open") void loadMessages(chatId).catch(() => {});
-    }, [chatId, chatExists, connection, loadMessages]);
+        if (channelExists && connection === "open") void loadMessages(channelId).catch(() => {});
+    }, [channelId, channelExists, connection, loadMessages]);
 
-    const title = chat ? chatDisplayName(chat, me?.id, users, servers) : "";
-    const showAuthors = !!chat && (chat.serverId !== NO_SERVER || chat.members.length > 2);
+    const title = channel ? channelDisplayName(channel, me?.id, users, servers) : "";
+    const showAuthors = !!channel && (channel.serverId !== null || channel.memberIds.length > 2);
+    // Server owners and admins can delete any message of their channels.
+    const myRole =
+        channel?.serverId != null
+            ? servers[channel.serverId]?.members.find((member) => member.userId === me?.id)?.role
+            : undefined;
+    const moderator = myRole === "owner" || myRole === "admin";
     // Newest first, for the inverted list.
     const items = useMemo(() => [...(messages ?? [])].reverse(), [messages]);
 
     const formatTime = (iso: string) =>
         parseDate(iso).toLocaleTimeString(localeOf(language), { hour: "2-digit", minute: "2-digit" });
 
+    const loadOlder = async () => {
+        if (!hasMore || loadingOlder || connection !== "open") return;
+        setLoadingOlder(true);
+        try {
+            await loadOlderMessages(channelId);
+        } catch {
+            // Retried on the next scroll.
+        } finally {
+            setLoadingOlder(false);
+        }
+    };
+
+    const confirmDelete = async () => {
+        const message = deleting;
+        setDeleting(null);
+        if (!message) return;
+        try {
+            await deleteMessage(channelId, message.id);
+            if (editing?.id === message.id) cancelEditing();
+        } catch (caught) {
+            setError(`${t("chats.actionFailed")} : ${(caught as Error).message}`);
+        }
+    };
+
     const startEditing = (message: Message) => {
+        setSelected(null);
         setEditing(message);
         setDraft(message.content);
         setError(null);
@@ -83,8 +120,8 @@ export default function ChatScreen() {
         setSending(true);
         setError(null);
         try {
-            if (editing) await editMessage(chatId, editing.id, content);
-            else await sendMessage(chatId, content);
+            if (editing) await editMessage(editing.id, content);
+            else await sendMessage(channelId, content);
             setDraft("");
             setEditing(null);
         } catch (caught) {
@@ -105,7 +142,7 @@ export default function ChatScreen() {
         }
     };
 
-    if (!chat) {
+    if (!channel) {
         return (
             <View className="flex-1 bg-white dark:bg-slate-900">
                 <Stack.Screen options={{ title: "" }} />
@@ -128,6 +165,15 @@ export default function ChatScreen() {
                 data={items}
                 keyExtractor={(message) => String(message.id)}
                 contentContainerClassName="px-3 py-2"
+                onEndReached={() => void loadOlder()}
+                onEndReachedThreshold={0.3}
+                ListFooterComponent={
+                    loadingOlder ? (
+                        <View className="items-center py-3">
+                            <ActivityIndicator accessibilityLabel={t("chats.loadingOlder")} color={colors.tint} />
+                        </View>
+                    ) : undefined
+                }
                 ListEmptyComponent={
                     <View style={{ transform: [{ scaleY: -1 }] }}>
                         <EmptyState>{t("chats.noMessages")}</EmptyState>
@@ -135,6 +181,7 @@ export default function ChatScreen() {
                 }
                 renderItem={({ item }) => {
                     const mine = item.authorId === me?.id;
+                    const canDelete = mine || moderator;
                     return (
                         <View className={`my-1 max-w-[80%] ${mine ? "self-end" : "self-start"}`}>
                             {showAuthors && !mine ? (
@@ -143,10 +190,10 @@ export default function ChatScreen() {
                                 </Text>
                             ) : null}
                             <Pressable
-                                disabled={!mine}
-                                onLongPress={() => startEditing(item)}
-                                accessibilityHint={mine ? t("chats.edit") : undefined}
-                                className={`rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-brand-500" : "rounded-bl-md bg-slate-100 dark:bg-slate-800"} ${editing?.id === item.id ? "opacity-60" : ""}`}
+                                disabled={!canDelete}
+                                onLongPress={() => setSelected(item)}
+                                accessibilityHint={canDelete ? `${t("chats.edit")} / ${t("chats.delete")}` : undefined}
+                                className={`rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-brand-500" : "rounded-bl-md bg-slate-100 dark:bg-slate-800"} ${editing?.id === item.id || selected?.id === item.id ? "opacity-60" : ""}`}
                             >
                                 <Text selectable className={mine ? "text-white" : "text-slate-900 dark:text-slate-100"}>
                                     {item.content}
@@ -171,11 +218,59 @@ export default function ChatScreen() {
                                             <Ionicons name="pencil" size={11} color="#dbeafe" />
                                         </Pressable>
                                     ) : null}
+                                    {canDelete && Platform.OS === "web" ? (
+                                        <Pressable
+                                            accessibilityLabel={t("chats.delete")}
+                                            onPress={() => setDeleting(item)}
+                                            hitSlop={6}
+                                        >
+                                            <Ionicons name="trash" size={11} color={mine ? "#dbeafe" : colors.muted} />
+                                        </Pressable>
+                                    ) : null}
                                 </View>
                             </Pressable>
                         </View>
                     );
                 }}
+            />
+
+            {selected ? (
+                <View className="flex-row items-center gap-4 border-t border-slate-200 bg-slate-50 px-4 py-2 dark:border-slate-700 dark:bg-slate-800">
+                    {selected.authorId === me?.id ? (
+                        <Pressable
+                            accessibilityRole="button"
+                            onPress={() => startEditing(selected)}
+                            className="flex-row items-center gap-1"
+                        >
+                            <Ionicons name="pencil" size={16} color={colors.tint} />
+                            <Text className="text-sm text-slate-700 dark:text-slate-200">{t("chats.edit")}</Text>
+                        </Pressable>
+                    ) : null}
+                    <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                            setDeleting(selected);
+                            setSelected(null);
+                        }}
+                        className="flex-row items-center gap-1"
+                    >
+                        <Ionicons name="trash" size={16} color="#dc2626" />
+                        <Text className="text-sm text-red-600 dark:text-red-400">{t("chats.delete")}</Text>
+                    </Pressable>
+                    <View className="flex-1" />
+                    <Pressable accessibilityLabel={t("common.cancel")} onPress={() => setSelected(null)} hitSlop={8}>
+                        <Ionicons name="close" size={18} color={colors.muted} />
+                    </Pressable>
+                </View>
+            ) : null}
+
+            <ConfirmDialog
+                visible={deleting !== null}
+                message={t("chats.deleteConfirm")}
+                confirmLabel={t("chats.delete")}
+                cancelLabel={t("common.cancel")}
+                onConfirm={() => void confirmDelete()}
+                onCancel={() => setDeleting(null)}
             />
 
             {editing ? (

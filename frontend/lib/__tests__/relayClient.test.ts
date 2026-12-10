@@ -1,4 +1,4 @@
-import { Opcode, RelayError } from "../protocol";
+import { RelayError } from "../protocol";
 import { RelayClient } from "../relayClient";
 
 /** In-memory WebSocket driven by the test. */
@@ -34,6 +34,19 @@ class FakeSocket {
     receive(frame: string) {
         this.onmessage?.({ data: frame });
     }
+
+    /** Last request sent, parsed. */
+    lastRequest(): { id: string; type: string; payload: Record<string, unknown> } {
+        return JSON.parse(this.sent.at(-1) ?? "{}");
+    }
+
+    reply(id: string, data: object = {}) {
+        this.receive(JSON.stringify({ id, ok: true, data }));
+    }
+
+    fail(id: string, code: string, message = "failed") {
+        this.receive(JSON.stringify({ id, ok: false, error: { code, message } }));
+    }
 }
 
 const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -54,7 +67,7 @@ beforeEach(() => {
 });
 
 describe("RelayClient", () => {
-    it("matches replies to requests in order and ignores events in between", async () => {
+    it("matches replies by id, in any order, and ignores events in between", async () => {
         const client = createClient();
         const events: unknown[] = [];
         client.onEvent((event) => events.push(event));
@@ -63,102 +76,113 @@ describe("RelayClient", () => {
         socket.open();
         await flush();
 
-        const first = client.request(Opcode.ListServers);
-        const second = client.request(Opcode.ListChats);
+        const servers = client.request("server.list", {});
+        const users = client.request("user.list", {});
         await flush();
-        expect(socket.sent).toEqual(["5", "4"]);
+        const [first, second] = socket.sent.map((frame) => JSON.parse(frame));
+        expect(first).toEqual({ id: expect.any(String), type: "server.list", payload: {} });
+        expect(second.type).toBe("user.list");
+        expect(first.id).not.toBe(second.id);
 
-        socket.receive('600 {"event":"user.online","userId":2}');
-        socket.receive('200 {"servers":[]}');
-        socket.receive('200 {"chats":[{"id":1}]}');
+        socket.receive(JSON.stringify({ event: "presence.updated", data: { userId: 2, online: true } }));
+        socket.reply(second.id, { users: [] });
+        socket.reply(first.id, { servers: [{ id: 1 }] });
 
-        await expect(first).resolves.toEqual({ servers: [] });
-        await expect(second).resolves.toEqual({ chats: [{ id: 1 }] });
-        expect(events).toEqual([{ event: "user.online", userId: 2 }]);
-        client.stop();
+        await expect(users).resolves.toEqual({ users: [] });
+        await expect(servers).resolves.toEqual({ servers: [{ id: 1 }] });
+        expect(events).toEqual([{ event: "presence.updated", data: { userId: 2, online: true } }]);
     });
 
-    it("encodes arguments with \\r and keeps the message verbatim", async () => {
+    it("rejects with the server error code", async () => {
         const client = createClient();
         client.start();
         const socket = FakeSocket.instances[0];
         socket.open();
         await flush();
 
-        const request = client.request(Opcode.SendMessage, -1, 3, "a - b / c");
+        const edit = client.request("message.edit", { messageId: 3, content: "x" });
         await flush();
-        expect(socket.sent[0]).toBe("3\r-1\r3\ra - b / c");
-        socket.receive('200 {"message":{"id":1}}');
-        await request;
-        client.stop();
+        expect(socket.lastRequest().payload).toEqual({ messageId: 3, content: "x" });
+        socket.fail(socket.lastRequest().id, "FORBIDDEN", "only the author can edit this message");
+        await expect(edit).rejects.toMatchObject({
+            code: "FORBIDDEN",
+            message: "only the author can edit this message",
+        });
     });
 
-    it("rejects with the server status and message", async () => {
-        const client = createClient();
-        client.start();
-        const socket = FakeSocket.instances[0];
-        socket.open();
-        await flush();
-
-        const request = client.request(Opcode.Login, "Bob", "bad");
-        await flush();
-        socket.receive('401 {"error":"invalid credentials"}');
-        await expect(request).rejects.toEqual(new RelayError(401, "invalid credentials"));
-        client.stop();
-    });
-
-    it("fails pending requests when the connection drops, then reconnects", async () => {
-        const client = createClient();
-        client.start();
-        const socket = FakeSocket.instances[0];
-        socket.open();
-        await flush();
-
-        const request = client.request(Opcode.ListUsers);
-        await flush();
-        socket.close();
-        await expect(request).rejects.toMatchObject({ status: 0 });
-        expect(client.connectionState).toBe("closed");
-
-        await new Promise((resolve) => setTimeout(resolve, 50));
-        expect(FakeSocket.instances).toHaveLength(2);
-        client.stop();
-    });
-
-    it("runs onConnected before releasing queued requests", async () => {
-        const order: string[] = [];
+    it("waits for onConnected (session resume) before sending queued requests", async () => {
         const client = createClient({
             onConnected: async (send) => {
-                order.push("login");
-                await send(Opcode.Login, "Bob", "pass");
+                await send("auth.resume", { token: "t" });
             },
         });
         client.start();
-        const queued = client.request(Opcode.ListServers).then(() => order.push("servers"));
+        const list = client.request("channel.list", {});
         const socket = FakeSocket.instances[0];
         socket.open();
         await flush();
-        expect(socket.sent).toEqual(["0\rBob\rpass"]);
 
-        socket.receive('200 {"user":{"id":0}}');
+        expect(socket.sent).toHaveLength(1);
+        expect(socket.lastRequest()).toMatchObject({ type: "auth.resume", payload: { token: "t" } });
+        socket.reply(socket.lastRequest().id, { user: { id: 0 } });
         await flush();
-        expect(socket.sent).toEqual(["0\rBob\rpass", "5"]);
-        socket.receive('200 {"servers":[]}');
-        await queued;
-        expect(order).toEqual(["login", "servers"]);
-        client.stop();
+        await flush();
+
+        expect(socket.lastRequest().type).toBe("channel.list");
+        socket.reply(socket.lastRequest().id, { channels: [] });
+        await expect(list).resolves.toEqual({ channels: [] });
     });
 
-    it("resets the connection when a reply never comes", async () => {
-        const client = createClient({ requestTimeoutMs: 30 });
+    it("times out a request without closing the connection", async () => {
+        jest.useFakeTimers();
+        try {
+            const client = createClient();
+            client.start();
+            const socket = FakeSocket.instances[0];
+            socket.open();
+            await Promise.resolve();
+            await Promise.resolve();
+
+            const slow = client.request("server.list", {});
+            await Promise.resolve();
+            const id = socket.lastRequest().id;
+            jest.advanceTimersByTime(1001);
+            await expect(slow).rejects.toMatchObject({ code: "NETWORK" });
+            expect(socket.readyState).toBe(1);
+
+            // A late reply is ignored.
+            socket.reply(id, { servers: [] });
+        } finally {
+            jest.useRealTimers();
+        }
+    });
+
+    it("fails pending requests when the connection drops, then reconnects", async () => {
+        const states: string[] = [];
+        const client = createClient();
+        client.onStateChange((state) => states.push(state));
         client.start();
         const socket = FakeSocket.instances[0];
         socket.open();
         await flush();
 
-        const request = client.request(Opcode.ListUsers);
-        await expect(request).rejects.toMatchObject({ status: 0, message: "request timed out" });
-        expect(socket.readyState).toBe(3);
+        const pending = client.request("server.list", {});
+        await flush();
+        socket.close();
+        await expect(pending).rejects.toBeInstanceOf(RelayError);
+        await expect(pending).rejects.toMatchObject({ code: "NETWORK" });
+
+        await new Promise((resolve) => setTimeout(resolve, 40));
+        expect(FakeSocket.instances).toHaveLength(2);
+        expect(states).toEqual(["connecting", "authenticating", "open", "closed", "connecting"]);
         client.stop();
+    });
+
+    it("rejects queued requests when stopped", async () => {
+        const client = createClient();
+        client.start();
+        const queued = client.request("server.list", {});
+        client.stop();
+        await expect(queued).rejects.toMatchObject({ code: "NETWORK" });
     });
 });

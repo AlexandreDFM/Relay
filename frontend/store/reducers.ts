@@ -1,8 +1,8 @@
-import type { Chat, Message, RelayEvent, Server, User } from "@/lib/protocol";
+import type { Channel, Message, RelayEvent, Server, User } from "@/lib/protocol";
 
 export interface Notification {
     id: string;
-    chatId: number;
+    channelId: number;
     authorId: number;
     preview: string;
     createdAt: string;
@@ -13,23 +13,26 @@ export interface DataState {
     user: User | null;
     users: Record<number, User>;
     servers: Record<number, Server>;
-    chats: Record<number, Chat>;
-    /** Loaded message history, by chat id, oldest first. */
+    channels: Record<number, Channel>;
+    /** Loaded message history, by channel id, oldest first. */
     messages: Record<number, Message[]>;
+    /** Whether older messages remain on the server, by channel id. */
+    hasMore: Record<number, boolean>;
     unread: Record<number, number>;
     notifications: Notification[];
-    activeChatId: number | null;
+    activeChannelId: number | null;
 }
 
 export const emptyData: DataState = {
     user: null,
     users: {},
     servers: {},
-    chats: {},
+    channels: {},
     messages: {},
+    hasMore: {},
     unread: {},
     notifications: [],
-    activeChatId: null,
+    activeChannelId: null,
 };
 
 export const MAX_NOTIFICATIONS = 50;
@@ -56,6 +59,24 @@ export function upsertMessage(list: Message[] | undefined, message: Message): Me
     return messages;
 }
 
+/** Merges a page of older messages into a loaded history. */
+export function mergeMessages(list: Message[] | undefined, page: Message[]): Message[] {
+    return page.reduce((messages, message) => upsertMessage(messages, message), list ?? []);
+}
+
+/** Removes the state of deleted channels. */
+function withoutChannels(state: DataState, channelIds: number[]): Partial<DataState> {
+    return {
+        channels: omit(state.channels, ...channelIds),
+        messages: omit(state.messages, ...channelIds),
+        hasMore: omit(state.hasMore, ...channelIds),
+        unread: omit(state.unread, ...channelIds),
+        notifications: state.notifications.filter((n) => !channelIds.includes(n.channelId)),
+        activeChannelId:
+            state.activeChannelId !== null && channelIds.includes(state.activeChannelId) ? null : state.activeChannelId,
+    };
+}
+
 /**
  * Applies a server event. Returns the changed part of the state, and whether the client
  * should reload its lists (when the event references something it does not know).
@@ -64,22 +85,23 @@ export function applyEvent(state: DataState, event: RelayEvent): { patch: Partia
     switch (event.event) {
         case "message.created":
         case "message.updated": {
-            const { message } = event;
-            const refresh = !state.chats[message.chatId];
+            const { message } = event.data;
+            const refresh = !state.channels[message.channelId];
             const patch: Partial<DataState> = {};
-            if (state.messages[message.chatId] || event.event === "message.created")
+            // An edit of a message never loaded is ignored; a new message is always kept.
+            if (state.messages[message.channelId] || event.event === "message.created")
                 patch.messages = {
                     ...state.messages,
-                    [message.chatId]: upsertMessage(state.messages[message.chatId], message),
+                    [message.channelId]: upsertMessage(state.messages[message.channelId], message),
                 };
 
             const fromSomeoneElse = message.authorId !== state.user?.id;
-            if (event.event === "message.created" && fromSomeoneElse && state.activeChatId !== message.chatId) {
-                patch.unread = { ...state.unread, [message.chatId]: (state.unread[message.chatId] ?? 0) + 1 };
+            if (event.event === "message.created" && fromSomeoneElse && state.activeChannelId !== message.channelId) {
+                patch.unread = { ...state.unread, [message.channelId]: (state.unread[message.channelId] ?? 0) + 1 };
                 patch.notifications = [
                     {
-                        id: `${message.chatId}:${message.id}`,
-                        chatId: message.chatId,
+                        id: `${message.channelId}:${message.id}`,
+                        channelId: message.channelId,
                         authorId: message.authorId,
                         preview: message.content.slice(0, 120),
                         createdAt: message.createdAt,
@@ -90,49 +112,80 @@ export function applyEvent(state: DataState, event: RelayEvent): { patch: Partia
             return { patch, refresh };
         }
 
-        case "chat.created":
-            return { patch: { chats: { ...state.chats, [event.chat.id]: event.chat } }, refresh: false };
-
-        case "chat.deleted":
+        case "message.deleted": {
+            const { channelId, messageId } = event.data;
+            const list = state.messages[channelId];
             return {
                 patch: {
-                    chats: omit(state.chats, event.chatId),
-                    messages: omit(state.messages, event.chatId),
-                    unread: omit(state.unread, event.chatId),
-                    notifications: state.notifications.filter((n) => n.chatId !== event.chatId),
-                    activeChatId: state.activeChatId === event.chatId ? null : state.activeChatId,
+                    messages: list
+                        ? { ...state.messages, [channelId]: list.filter((m) => m.id !== messageId) }
+                        : state.messages,
+                    notifications: state.notifications.filter((n) => n.id !== `${channelId}:${messageId}`),
+                },
+                refresh: false,
+            };
+        }
+
+        case "channel.created": {
+            const { channel } = event.data;
+            return { patch: { channels: { ...state.channels, [channel.id]: channel } }, refresh: false };
+        }
+
+        case "channel.deleted":
+            return { patch: withoutChannels(state, [event.data.channelId]), refresh: false };
+
+        case "server.created":
+            return {
+                patch: {
+                    servers: { ...state.servers, [event.data.server.id]: event.data.server },
+                    channels: { ...state.channels, ...byId(event.data.channels) },
                 },
                 refresh: false,
             };
 
         case "server.deleted": {
-            const chatIds = Object.values(state.chats)
-                .filter((chat) => chat.serverId === event.serverId)
-                .map((chat) => chat.id);
+            const { serverId } = event.data;
+            const channelIds = Object.values(state.channels)
+                .filter((channel) => channel.serverId === serverId)
+                .map((channel) => channel.id);
+            return {
+                patch: { ...withoutChannels(state, channelIds), servers: omit(state.servers, serverId) },
+                refresh: false,
+            };
+        }
+
+        case "server.member_joined": {
+            const { serverId, userId, role } = event.data;
+            const server = state.servers[serverId];
+            if (!server || !state.users[userId]) return { patch: {}, refresh: true };
+            if (server.members.some((m) => m.userId === userId)) return { patch: {}, refresh: false };
+
+            const channels = { ...state.channels };
+            for (const channel of Object.values(state.channels))
+                if (channel.serverId === serverId)
+                    channels[channel.id] = { ...channel, memberIds: [...channel.memberIds, userId] };
             return {
                 patch: {
-                    servers: omit(state.servers, event.serverId),
-                    chats: omit(state.chats, ...chatIds),
-                    messages: omit(state.messages, ...chatIds),
-                    unread: omit(state.unread, ...chatIds),
-                    notifications: state.notifications.filter((n) => !chatIds.includes(n.chatId)),
-                    activeChatId:
-                        state.activeChatId !== null && chatIds.includes(state.activeChatId) ? null : state.activeChatId,
+                    servers: {
+                        ...state.servers,
+                        [serverId]: { ...server, members: [...server.members, { userId, role }] },
+                    },
+                    channels,
                 },
                 refresh: false,
             };
         }
 
-        case "member.joined":
-            return { patch: {}, refresh: true };
-
-        case "user.online":
-        case "user.offline": {
-            const user = state.users[event.userId];
+        case "presence.updated": {
+            const { userId, online } = event.data;
+            const user = state.users[userId];
             if (!user) return { patch: {}, refresh: true };
-            const online = event.event === "user.online";
-            return { patch: { users: { ...state.users, [user.id]: { ...user, online } } }, refresh: false };
+            const patch: Partial<DataState> = { users: { ...state.users, [userId]: { ...user, online } } };
+            return { patch, refresh: false };
         }
+
+        case "user.created":
+            return { patch: { users: { ...state.users, [event.data.user.id]: event.data.user } }, refresh: false };
 
         default:
             return { patch: {}, refresh: false };

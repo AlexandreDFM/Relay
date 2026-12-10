@@ -1,5 +1,6 @@
-import { useMemo } from "react";
-import { RefreshControl, SectionList, Text, View } from "react-native";
+import { router } from "expo-router";
+import { useMemo, useState } from "react";
+import { Pressable, RefreshControl, SectionList, Text, View } from "react-native";
 
 import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { Avatar, EmptyState, SectionTitle } from "@/components/ui";
@@ -15,6 +16,18 @@ export default function HomeScreen() {
     const users = useRelay((state) => state.users);
     const servers = useRelay((state) => state.servers);
     const refresh = useRelay((state) => state.refresh);
+    const openDirectMessage = useRelay((state) => state.openDirectMessage);
+    const [error, setError] = useState<string | null>(null);
+
+    const openConversation = async (user: User) => {
+        setError(null);
+        try {
+            const channel = await openDirectMessage(user.id);
+            router.push({ pathname: "/chats/[chatId]", params: { chatId: channel.id } });
+        } catch (caught) {
+            setError(`${t("chats.actionFailed")} : ${(caught as Error).message}`);
+        }
+    };
 
     const sections = useMemo(() => {
         const others = Object.values(users)
@@ -55,6 +68,11 @@ export default function HomeScreen() {
     return (
         <View className="flex-1 bg-white dark:bg-slate-900">
             <ConnectionBanner />
+            {error ? (
+                <Text accessibilityRole="alert" className="px-4 pt-2 text-sm text-red-600 dark:text-red-400">
+                    {error}
+                </Text>
+            ) : null}
             <SectionList<Row>
                 sections={sections}
                 keyExtractor={(row, index) =>
@@ -66,13 +84,20 @@ export default function HomeScreen() {
                 contentContainerClassName="pb-8"
                 renderItem={({ item }) => {
                     if (item.kind === "empty") return <EmptyState>{item.text}</EmptyState>;
-                    if (item.kind === "user")
+                    if (item.kind === "user") {
+                        const user = item.user;
                         return (
-                            <View className="flex-row items-center gap-3 px-4 py-2">
-                                <Avatar name={item.user.name} id={item.user.id} online={item.user.online} />
-                                <Text className="text-base text-slate-900 dark:text-slate-100">{item.user.name}</Text>
-                            </View>
+                            <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={t("home.message", { name: user.name })}
+                                onPress={() => void openConversation(user)}
+                                className="flex-row items-center gap-3 px-4 py-2 active:bg-slate-100 dark:active:bg-slate-800"
+                            >
+                                <Avatar name={user.name} id={user.id} online={user.online} />
+                                <Text className="flex-1 text-base text-slate-900 dark:text-slate-100">{user.name}</Text>
+                            </Pressable>
                         );
+                    }
                     return (
                         <View className="flex-row items-center gap-3 px-4 py-2">
                             <Avatar name={item.server.name} id={item.server.id + 3} />

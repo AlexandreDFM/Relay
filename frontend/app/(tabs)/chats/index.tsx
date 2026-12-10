@@ -5,12 +5,12 @@ import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { Avatar, Badge, EmptyState } from "@/components/ui";
 import { localeOf, useT } from "@/lib/i18n";
-import { chatDisplayName, parseDate, type Chat, type Message } from "@/lib/protocol";
+import { channelDisplayName, parseDate, type Channel, type Message } from "@/lib/protocol";
 import { usePreferences } from "@/store/preferences";
 import { useRelay } from "@/store/relay";
 
 interface Row {
-    chat: Chat;
+    channel: Channel;
     name: string;
     last?: Message;
     unread: number;
@@ -22,7 +22,7 @@ export default function ChatsScreen() {
     const me = useRelay((state) => state.user);
     const users = useRelay((state) => state.users);
     const servers = useRelay((state) => state.servers);
-    const chats = useRelay((state) => state.chats);
+    const channels = useRelay((state) => state.channels);
     const messages = useRelay((state) => state.messages);
     const unread = useRelay((state) => state.unread);
     const connection = useRelay((state) => state.connection);
@@ -34,24 +34,24 @@ export default function ChatsScreen() {
         useCallback(() => {
             if (connection !== "open") return;
             const loaded = useRelay.getState().messages;
-            for (const id of Object.keys(chats).map(Number)) if (!loaded[id]) void loadMessages(id).catch(() => {});
-        }, [connection, chats, loadMessages]),
+            for (const id of Object.keys(channels).map(Number)) if (!loaded[id]) void loadMessages(id).catch(() => {});
+        }, [connection, channels, loadMessages]),
     );
 
     const rows = useMemo<Row[]>(() => {
-        return Object.values(chats)
-            .map((chat) => ({
-                chat,
-                name: chatDisplayName(chat, me?.id, users, servers),
-                last: messages[chat.id]?.at(-1),
-                unread: unread[chat.id] ?? 0,
+        return Object.values(channels)
+            .map((channel) => ({
+                channel,
+                name: channelDisplayName(channel, me?.id, users, servers),
+                last: messages[channel.id]?.at(-1),
+                unread: unread[channel.id] ?? 0,
             }))
             .sort((a, b) => {
                 const at = a.last ? parseDate(a.last.createdAt).getTime() : 0;
                 const bt = b.last ? parseDate(b.last.createdAt).getTime() : 0;
-                return bt - at || b.chat.id - a.chat.id;
+                return bt - at || b.channel.id - a.channel.id;
             });
-    }, [chats, messages, unread, me?.id, users, servers]);
+    }, [channels, messages, unread, me?.id, users, servers]);
 
     const formatTime = (iso: string) => {
         const date = parseDate(iso);
@@ -67,7 +67,7 @@ export default function ChatsScreen() {
             <ConnectionBanner />
             <FlatList
                 data={rows}
-                keyExtractor={(row) => String(row.chat.id)}
+                keyExtractor={(row) => String(row.channel.id)}
                 refreshControl={<RefreshControl refreshing={false} onRefresh={() => void refresh().catch(() => {})} />}
                 ListEmptyComponent={<EmptyState>{t("chats.empty")}</EmptyState>}
                 ItemSeparatorComponent={() => <View className="ml-[72px] h-px bg-slate-200 dark:bg-slate-800" />}
@@ -80,11 +80,11 @@ export default function ChatsScreen() {
                             accessibilityRole="button"
                             accessibilityLabel={item.name}
                             onPress={() =>
-                                router.push({ pathname: "/chats/[chatId]", params: { chatId: item.chat.id } })
+                                router.push({ pathname: "/chats/[chatId]", params: { chatId: item.channel.id } })
                             }
                             className="flex-row items-center gap-3 px-4 py-3 active:bg-slate-100 dark:active:bg-slate-800"
                         >
-                            <Avatar name={item.name} id={item.chat.id} />
+                            <Avatar name={item.name} id={item.channel.id} />
                             <View className="flex-1">
                                 <View className="flex-row items-center">
                                     <Text

@@ -1,20 +1,21 @@
+import { Platform } from "react-native";
 import { create } from "zustand";
 
 import { resolveServerUrl } from "@/lib/config";
-import { NO_SERVER, Opcode, RelayError, type Message } from "@/lib/protocol";
+import { RelayError, type Channel, type Message } from "@/lib/protocol";
 import { RelayClient, type ConnectionState } from "@/lib/relayClient";
-import { clearCredentials, loadCredentials, saveCredentials, type Credentials } from "@/lib/storage";
+import { clearSession, loadSession, saveSession } from "@/lib/storage";
 
-import { applyEvent, byId, emptyData, upsertMessage, type DataState } from "./reducers";
+import { applyEvent, byId, emptyData, mergeMessages, upsertMessage, type DataState } from "./reducers";
 
-const HISTORY_LIMIT = 200;
+export const PAGE_SIZE = 50;
 
 interface RelayState extends DataState {
     serverUrl: string;
     connection: ConnectionState;
-    /** True once stored credentials have been read. */
+    /** True once the stored session has been read. */
     hydrated: boolean;
-    /** Set when an automatic login fails (password changed, account removed…). */
+    /** Set when the stored session is refused (expired, revoked or account removed). */
     sessionExpired: boolean;
 
     hydrate: () => Promise<void>;
@@ -22,29 +23,36 @@ interface RelayState extends DataState {
     register: (name: string, password: string, remember: boolean) => Promise<void>;
     logout: () => Promise<void>;
     refresh: () => Promise<void>;
-    loadMessages: (chatId: number) => Promise<void>;
-    sendMessage: (chatId: number, content: string) => Promise<Message>;
-    editMessage: (chatId: number, messageId: number, content: string) => Promise<Message>;
-    setActiveChat: (chatId: number | null) => void;
+    /** Loads the latest page of a channel (replaces what was loaded). */
+    loadMessages: (channelId: number) => Promise<void>;
+    /** Loads the page before the oldest loaded message. */
+    loadOlderMessages: (channelId: number) => Promise<void>;
+    sendMessage: (channelId: number, content: string) => Promise<Message>;
+    editMessage: (messageId: number, content: string) => Promise<Message>;
+    deleteMessage: (channelId: number, messageId: number) => Promise<void>;
+    /** Opens (or creates) the direct conversation with a user and returns its channel. */
+    openDirectMessage: (userId: number) => Promise<Channel>;
+    setActiveChannel: (channelId: number | null) => void;
     clearNotifications: () => void;
 }
 
-/** Credentials of the current session, kept in memory to log in again after a reconnection. */
-let session: Credentials | null = null;
+/** Session token of the current session, kept in memory to resume after a reconnection. */
+let token: string | null = null;
+const olderLoads = new Set<number>();
 
 const serverUrl = resolveServerUrl();
 
 export const client = new RelayClient({
     url: serverUrl,
     onConnected: async (send) => {
-        if (!session) return;
+        if (!token) return;
         try {
-            const { user } = await send(Opcode.Login, session.name, session.password);
+            const { user } = await send("auth.resume", { token });
             useRelay.setState({ user, sessionExpired: false });
         } catch (error) {
-            if (error instanceof RelayError && error.status === 401) {
-                session = null;
-                await clearCredentials();
+            if (error instanceof RelayError && error.code === "UNAUTHORIZED") {
+                token = null;
+                await clearSession();
                 useRelay.setState({ ...emptyData, sessionExpired: true });
             }
         }
@@ -59,10 +67,10 @@ export const useRelay = create<RelayState>((set, get) => ({
     sessionExpired: false,
 
     hydrate: async () => {
-        const stored = await loadCredentials();
+        const stored = await loadSession();
         if (stored) {
-            session = { name: stored.name, password: stored.password };
-            // Optimistic: show the app right away, the login happens when the socket opens.
+            token = stored.token;
+            // Optimistic: show the app right away, the session resumes when the socket opens.
             if (stored.user) set({ user: stored.user });
         }
         client.start();
@@ -70,75 +78,118 @@ export const useRelay = create<RelayState>((set, get) => ({
     },
 
     login: async (name, password, remember) => {
-        const { user } = await client.request(Opcode.Login, name, password);
-        session = { name, password };
-        if (remember) await saveCredentials({ name, password, user });
-        set({ ...emptyData, user, sessionExpired: false });
-        void get().refresh();
+        const result = await client.request("auth.login", { name, password, device: Platform.OS });
+        token = result.token;
+        if (remember) await saveSession({ token: result.token, user: result.user });
+        else await clearSession();
+        set({ ...emptyData, user: result.user, sessionExpired: false });
+        void get()
+            .refresh()
+            .catch(() => {});
     },
 
     register: async (name, password, remember) => {
-        await client.request(Opcode.Register, name, password);
+        await client.request("auth.register", { name, password });
         await get().login(name, password, remember);
     },
 
     logout: async () => {
-        session = null;
-        await clearCredentials();
-        set({ ...emptyData });
         try {
-            await client.request(Opcode.Logout);
+            // Revokes the token on the server.
+            if (token) await client.request("auth.logout", {});
         } catch {
-            // Already disconnected: the server dropped the session anyway.
+            // Offline: the token stays valid until it expires, but it is forgotten here.
         }
+        token = null;
+        await clearSession();
+        set({ ...emptyData });
     },
 
     refresh: async () => {
         if (!get().user) return;
-        const [{ users }, { servers }, { chats }] = await Promise.all([
-            client.request(Opcode.ListUsers),
-            client.request(Opcode.ListServers),
-            client.request(Opcode.ListChats),
+        const [{ users }, { servers }, { channels }] = await Promise.all([
+            client.request("user.list", {}),
+            client.request("server.list", {}),
+            client.request("channel.list", {}),
         ]);
-        set({ users: byId(users), servers: byId(servers), chats: byId(chats) });
+        set({ users: byId(users), servers: byId(servers), channels: byId(channels) });
 
-        // Reload the open conversation, messages may have been missed while offline.
-        const active = get().activeChatId;
-        if (active !== null && get().chats[active]) void get().loadMessages(active);
+        // Reload the open conversation: messages may have been missed while offline.
+        const active = get().activeChannelId;
+        if (active !== null && get().channels[active]) void get().loadMessages(active);
     },
 
-    loadMessages: async (chatId) => {
-        const chat = get().chats[chatId];
-        const serverId = chat?.serverId ?? NO_SERVER;
-        const { messages } = await client.request(Opcode.ListMessages, serverId, chatId, HISTORY_LIMIT);
-        set((state) => ({ messages: { ...state.messages, [chatId]: messages } }));
+    loadMessages: async (channelId) => {
+        const { messages, hasMore } = await client.request("message.list", { channelId, limit: PAGE_SIZE });
+        set((state) => ({
+            messages: { ...state.messages, [channelId]: messages },
+            hasMore: { ...state.hasMore, [channelId]: hasMore },
+        }));
     },
 
-    sendMessage: async (chatId, content) => {
-        const chat = get().chats[chatId];
-        if (!chat) throw new RelayError(404, "chat not found");
-        const { message } = await client.request(Opcode.SendMessage, chat.serverId, chatId, content);
-        set((state) => ({ messages: { ...state.messages, [chatId]: upsertMessage(state.messages[chatId], message) } }));
+    loadOlderMessages: async (channelId) => {
+        const loaded = get().messages[channelId];
+        if (!loaded?.length || !get().hasMore[channelId] || olderLoads.has(channelId)) return;
+        olderLoads.add(channelId);
+        try {
+            const { messages, hasMore } = await client.request("message.list", {
+                channelId,
+                before: loaded[0].id,
+                limit: PAGE_SIZE,
+            });
+            set((state) => ({
+                messages: { ...state.messages, [channelId]: mergeMessages(state.messages[channelId], messages) },
+                hasMore: { ...state.hasMore, [channelId]: hasMore },
+            }));
+        } finally {
+            olderLoads.delete(channelId);
+        }
+    },
+
+    sendMessage: async (channelId, content) => {
+        const { message } = await client.request("message.send", { channelId, content });
+        set((state) => ({
+            messages: { ...state.messages, [channelId]: upsertMessage(state.messages[channelId], message) },
+        }));
         return message;
     },
 
-    editMessage: async (chatId, messageId, content) => {
-        const chat = get().chats[chatId];
-        if (!chat) throw new RelayError(404, "chat not found");
-        const { message } = await client.request(Opcode.EditMessage, chat.serverId, chatId, messageId, content);
-        set((state) => ({ messages: { ...state.messages, [chatId]: upsertMessage(state.messages[chatId], message) } }));
+    editMessage: async (messageId, content) => {
+        const { message } = await client.request("message.edit", { messageId, content });
+        set((state) => ({
+            messages: {
+                ...state.messages,
+                [message.channelId]: upsertMessage(state.messages[message.channelId], message),
+            },
+        }));
         return message;
     },
 
-    setActiveChat: (chatId) => {
+    deleteMessage: async (channelId, messageId) => {
+        await client.request("message.delete", { messageId });
+        set((state) => ({
+            messages: {
+                ...state.messages,
+                [channelId]: (state.messages[channelId] ?? []).filter((m) => m.id !== messageId),
+            },
+        }));
+    },
+
+    openDirectMessage: async (userId) => {
+        const { channel } = await client.request("dm.open", { userIds: [userId] });
+        set((state) => ({ channels: { ...state.channels, [channel.id]: channel } }));
+        return channel;
+    },
+
+    setActiveChannel: (channelId) => {
         set((state) => {
-            if (chatId === null) return { activeChatId: null };
+            if (channelId === null) return { activeChannelId: null };
             const unread = { ...state.unread };
-            delete unread[chatId];
+            delete unread[channelId];
             return {
-                activeChatId: chatId,
+                activeChannelId: channelId,
                 unread,
-                notifications: state.notifications.filter((n) => n.chatId !== chatId),
+                notifications: state.notifications.filter((n) => n.channelId !== channelId),
             };
         });
     },

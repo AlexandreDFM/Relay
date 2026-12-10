@@ -29,6 +29,9 @@ const en = {
         passwordsDontMatch: "Passwords do not match",
         invalidCredentials: "Wrong username or password",
         nameTaken: "This username is already taken",
+        passwordTooShort: "The password needs at least {count} characters",
+        rateLimited: "Too many attempts, wait a moment before trying again",
+        sessionExpired: "Your session has expired, please log in again",
         failed: "Something went wrong, please try again",
     },
     tabs: {
@@ -44,6 +47,7 @@ const en = {
         noServers: "You have not joined any server yet",
         members: "{count} member(s)",
         nobody: "Nobody here",
+        message: "Send a message to {name}",
     },
     chats: {
         title: "Chats",
@@ -54,6 +58,10 @@ const en = {
         editing: "Editing message",
         edited: "edited",
         edit: "Edit",
+        delete: "Delete",
+        deleteConfirm: "Delete this message for everyone?",
+        actionFailed: "Action failed",
+        loadingOlder: "Loading older messages…",
         unknownChat: "This conversation does not exist or you left it",
         sendFailed: "Message not sent",
     },
@@ -85,8 +93,8 @@ const en = {
     help: {
         title: "Help",
         intro: "Relay lets you chat in real time in private conversations and server channels.",
-        chats: "Open the Chats tab to see your conversations. Long-press one of your messages (or use the pencil on the web) to edit it.",
-        presence: "The Home tab shows who is online right now.",
+        chats: "Open the Chats tab to see your conversations; scroll up to load older messages. Long-press one of your messages (or use the icons on the web) to edit or delete it.",
+        presence: "The Home tab shows who is online right now. Tap someone to start a private conversation.",
         offline: "If the connection drops, Relay reconnects on its own and refreshes your conversations.",
     },
     notFound: {
@@ -123,6 +131,9 @@ const fr: Dictionary = {
         passwordsDontMatch: "Les mots de passe ne correspondent pas",
         invalidCredentials: "Nom d'utilisateur ou mot de passe incorrect",
         nameTaken: "Ce nom d'utilisateur est déjà pris",
+        passwordTooShort: "Le mot de passe doit faire au moins {count} caractères",
+        rateLimited: "Trop de tentatives, patientez un instant avant de réessayer",
+        sessionExpired: "Votre session a expiré, reconnectez-vous",
         failed: "Une erreur est survenue, réessayez",
     },
     tabs: {
@@ -138,6 +149,7 @@ const fr: Dictionary = {
         noServers: "Vous n'avez rejoint aucun serveur",
         members: "{count} membre(s)",
         nobody: "Personne ici",
+        message: "Envoyer un message à {name}",
     },
     chats: {
         title: "Discussions",
@@ -148,6 +160,10 @@ const fr: Dictionary = {
         editing: "Modification du message",
         edited: "modifié",
         edit: "Modifier",
+        delete: "Supprimer",
+        deleteConfirm: "Supprimer ce message pour tout le monde ?",
+        actionFailed: "Action impossible",
+        loadingOlder: "Chargement des messages précédents…",
         unknownChat: "Cette conversation n'existe pas ou vous l'avez quittée",
         sendFailed: "Message non envoyé",
     },
@@ -179,8 +195,8 @@ const fr: Dictionary = {
     help: {
         title: "Aide",
         intro: "Relay permet de discuter en temps réel, en privé ou dans les salons d'un serveur.",
-        chats: "Ouvrez l'onglet Discussions pour voir vos conversations. Appuyez longuement sur un de vos messages (ou sur le crayon sur le web) pour le modifier.",
-        presence: "L'onglet Accueil indique qui est en ligne.",
+        chats: "Ouvrez l'onglet Discussions pour voir vos conversations ; remontez pour charger les messages précédents. Appuyez longuement sur un de vos messages (ou utilisez les icônes sur le web) pour le modifier ou le supprimer.",
+        presence: "L'onglet Accueil indique qui est en ligne. Touchez une personne pour lui écrire en privé.",
         offline: "Si la connexion tombe, Relay se reconnecte tout seul et met à jour vos conversations.",
     },
     notFound: {
