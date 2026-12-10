@@ -1,89 +1,87 @@
-import {
-    DarkTheme,
-    DefaultTheme,
-    ThemeProvider,
-} from "@react-navigation/native";
-
 import "../assets/global.css";
-import "react-native-reanimated";
-import { useEffect } from "react";
-import { Stack } from "expo-router";
-import { useFonts } from "expo-font";
-import * as SplashScreen from "expo-splash-screen";
-import { AuthProvider } from "@/context/AuthProvider";
-import FontAwesome from "@expo/vector-icons/FontAwesome";
-import { useColorScheme } from "@/components/useColorScheme";
-import { WebSocketProvider } from "@/context/WebsocketProvider";
 
-export {
-    // Catch any errors thrown by the Layout component.
-    ErrorBoundary,
-} from "expo-router";
+import { DarkTheme, DefaultTheme, SplashScreen, Stack, ThemeProvider, type Theme } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { useColorScheme } from "nativewind";
+import { useEffect, useMemo } from "react";
+import { AppState } from "react-native";
 
-export const unstable_settings = {
-    // Ensure that reloading on `/modal` keeps a back button present.
-    initialRouteName: "(tabs)",
-};
+import { palette } from "@/components/theme";
+import { useT } from "@/lib/i18n";
+import { usePreferences } from "@/store/preferences";
+import { client, useRelay } from "@/store/relay";
 
-// Prevent the splash screen from auto-hiding before asset loading is complete.
-SplashScreen.preventAutoHideAsync();
+export { ErrorBoundary } from "expo-router";
+
+void SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-    const [loaded, error] = useFonts({
-        SpaceMono: require("../assets/fonts/SpaceMono-Regular.ttf"),
-        ...FontAwesome.font,
-    });
-
-    // Expo Router uses Error Boundaries to catch errors in the navigation tree.
-    useEffect(() => {
-        if (error) throw error;
-    }, [error]);
+    const t = useT();
+    const user = useRelay((state) => state.user);
+    const relayReady = useRelay((state) => state.hydrated);
+    const preferencesReady = usePreferences((state) => state.hydrated);
+    const theme = usePreferences((state) => state.theme);
+    const { colorScheme, setColorScheme } = useColorScheme();
 
     useEffect(() => {
-        if (loaded) {
-            SplashScreen.hideAsync();
-        }
-    }, [loaded]);
+        void usePreferences.getState().hydrate();
+        void useRelay.getState().hydrate();
+    }, []);
 
-    if (!loaded) {
-        return null;
-    }
+    useEffect(() => {
+        setColorScheme(theme);
+    }, [theme, setColorScheme]);
 
-    return <RootLayoutNav />;
-}
+    useEffect(() => {
+        if (relayReady && preferencesReady) void SplashScreen.hideAsync();
+    }, [relayReady, preferencesReady]);
 
-function RootLayoutNav() {
-    const colorScheme = useColorScheme();
+    // Mobile OSes suspend sockets in the background: reconnect as soon as the app is back.
+    useEffect(() => {
+        const subscription = AppState.addEventListener("change", (state) => {
+            if (state === "active") client.reconnectNow();
+        });
+        return () => subscription.remove();
+    }, []);
+
+    const navigationTheme = useMemo<Theme>(() => {
+        const dark = colorScheme === "dark";
+        const base = dark ? DarkTheme : DefaultTheme;
+        const colors = dark ? palette.dark : palette.light;
+        return {
+            ...base,
+            colors: {
+                ...base.colors,
+                primary: colors.tint,
+                background: colors.background,
+                card: colors.background,
+                text: colors.text,
+                border: colors.border,
+            },
+        };
+    }, [colorScheme]);
+
+    if (!relayReady || !preferencesReady) return null;
 
     return (
-        <ThemeProvider
-            value={colorScheme === "dark" ? DarkTheme : DefaultTheme}
-        >
-            <WebSocketProvider>
-                <AuthProvider>
-                    <Stack>
-                        <Stack.Screen
-                            name="(tabs)"
-                            options={{ headerShown: false }}
-                        />
-                        <Stack.Screen
-                            name="help-modal"
-                            options={{ presentation: "modal", title: "Help" }}
-                        />
-                        <Stack.Screen
-                            name="notifications-modal"
-                            options={{
-                                presentation: "modal",
-                                title: "Notifications",
-                            }}
-                        />
-                        <Stack.Screen
-                            name="(auth)/login"
-                            options={{ headerShown: false }}
-                        />
-                    </Stack>
-                </AuthProvider>
-            </WebSocketProvider>
+        <ThemeProvider value={navigationTheme}>
+            <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
+            <Stack screenOptions={{ headerShown: false }}>
+                <Stack.Protected guard={!!user}>
+                    <Stack.Screen name="(tabs)" />
+                    <Stack.Screen
+                        name="notifications"
+                        options={{ presentation: "modal", headerShown: true, title: t("notifications.title") }}
+                    />
+                    <Stack.Screen
+                        name="help"
+                        options={{ presentation: "modal", headerShown: true, title: t("help.title") }}
+                    />
+                </Stack.Protected>
+                <Stack.Protected guard={!user}>
+                    <Stack.Screen name="(auth)" />
+                </Stack.Protected>
+            </Stack>
         </ThemeProvider>
     );
 }

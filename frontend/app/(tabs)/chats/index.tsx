@@ -1,138 +1,120 @@
-import { useRouter } from "expo-router";
-import { StyleSheet } from "nativewind";
-import { useEffect, useState } from "react";
-import { UserChat } from "@/types/IUserChat";
-import { Text, View } from "@/components/Themed";
-import { useAuth } from "@/context/AuthProvider";
-import useServerManager from "@/hook/useServerManager";
-import { Image, TouchableOpacity } from "react-native";
-import { useWebSocket } from "@/context/WebsocketProvider";
+import { router, useFocusEffect } from "expo-router";
+import { useCallback, useMemo } from "react";
+import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
+
+import { ConnectionBanner } from "@/components/ConnectionBanner";
+import { Avatar, Badge, EmptyState } from "@/components/ui";
+import { localeOf, useT } from "@/lib/i18n";
+import { chatDisplayName, parseDate, type Chat, type Message } from "@/lib/protocol";
+import { usePreferences } from "@/store/preferences";
+import { useRelay } from "@/store/relay";
+
+interface Row {
+    chat: Chat;
+    name: string;
+    last?: Message;
+    unread: number;
+}
 
 export default function ChatsScreen() {
-    const router = useRouter();
-    const { isLogged } = useAuth();
-    const { isConnected } = useWebSocket();
-    const [chats, setChats] = useState<UserChat[]>([]);
-    const [messages, setMessages] = useState<string[][]>([]);
-    const { getClientList, getChannelMessages } = useServerManager();
-    const [clientlist, setClientList] = useState<string[]>([]);
+    const t = useT();
+    const language = usePreferences((state) => state.language);
+    const me = useRelay((state) => state.user);
+    const users = useRelay((state) => state.users);
+    const servers = useRelay((state) => state.servers);
+    const chats = useRelay((state) => state.chats);
+    const messages = useRelay((state) => state.messages);
+    const unread = useRelay((state) => state.unread);
+    const connection = useRelay((state) => state.connection);
+    const refresh = useRelay((state) => state.refresh);
+    const loadMessages = useRelay((state) => state.loadMessages);
 
-    const handlePress = (chatId: string) => {
-        router.push(`/chats/${chatId}`);
+    // Load the history of conversations not opened yet, for the previews.
+    useFocusEffect(
+        useCallback(() => {
+            if (connection !== "open") return;
+            const loaded = useRelay.getState().messages;
+            for (const id of Object.keys(chats).map(Number)) if (!loaded[id]) void loadMessages(id).catch(() => {});
+        }, [connection, chats, loadMessages]),
+    );
+
+    const rows = useMemo<Row[]>(() => {
+        return Object.values(chats)
+            .map((chat) => ({
+                chat,
+                name: chatDisplayName(chat, me?.id, users, servers),
+                last: messages[chat.id]?.at(-1),
+                unread: unread[chat.id] ?? 0,
+            }))
+            .sort((a, b) => {
+                const at = a.last ? parseDate(a.last.createdAt).getTime() : 0;
+                const bt = b.last ? parseDate(b.last.createdAt).getTime() : 0;
+                return bt - at || b.chat.id - a.chat.id;
+            });
+    }, [chats, messages, unread, me?.id, users, servers]);
+
+    const formatTime = (iso: string) => {
+        const date = parseDate(iso);
+        const sameDay = date.toDateString() === new Date().toDateString();
+        return date.toLocaleString(
+            localeOf(language),
+            sameDay ? { hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "2-digit" },
+        );
     };
 
-    useEffect(() => {
-        const fetchMessages = async () => {
-            if (!isLogged || !isConnected) return;
-
-            const chatMessagesList: string[][] = [];
-
-            for (let i = 0; i < clientlist.length; i++) {
-                const messages = await getChannelMessages(1, i, 1);
-                chatMessagesList.push(messages);
-            }
-            setMessages(chatMessagesList);
-        };
-
-        const fetchClientList = async () => {
-            if (!isLogged || !isConnected) return;
-            const clientlist = await getClientList();
-            setClientList(clientlist);
-            const chats: UserChat[] = clientlist.map((client) => ({
-                id: client,
-                name: client,
-                imageUri: "",
-                isConnected: true,
-                messages: [],
-            }));
-
-            setChats(chats);
-
-            fetchMessages();
-
-            const chatsWithMessages = chats.map((chat, index) => {
-                if (messages.length === 0 || messages[index].length === 0)
-                    return chat;
-                const lastMessage = messages[index][0];
-                const messageToStore = lastMessage.split("/");
-                if (messageToStore.length < 3) return chat;
-                return {
-                    ...chat,
-                    messages: [
-                        {
-                            content: messageToStore[0],
-                            date: messageToStore[1],
-                            author: messageToStore[2],
-                        },
-                    ],
-                };
-            });
-
-            setChats(chatsWithMessages);
-        };
-
-        fetchClientList();
-    }, [isLogged, isConnected]);
-
-    const styles = StyleSheet.create({
-        image: {
-            borderRadius: 100,
-            width: 50,
-            height: 50,
-        },
-    });
-
     return (
-        <View className="flex-1">
-            {chats &&
-                chats.map((chat, index) => (
-                    <TouchableOpacity
-                        key={"Touchable Message Chat Number " + index}
-                        onPress={() => handlePress(index.toLocaleString())}
-                        activeOpacity={0.7}
-                    >
-                        <View
-                            key={"Client " + chat}
-                            className="flex-row p-4 align-middle"
+        <View className="flex-1 bg-white dark:bg-slate-900">
+            <ConnectionBanner />
+            <FlatList
+                data={rows}
+                keyExtractor={(row) => String(row.chat.id)}
+                refreshControl={<RefreshControl refreshing={false} onRefresh={() => void refresh().catch(() => {})} />}
+                ListEmptyComponent={<EmptyState>{t("chats.empty")}</EmptyState>}
+                ItemSeparatorComponent={() => <View className="ml-[72px] h-px bg-slate-200 dark:bg-slate-800" />}
+                renderItem={({ item }) => {
+                    const author =
+                        item.last &&
+                        (item.last.authorId === me?.id ? t("common.you") : users[item.last.authorId]?.name);
+                    return (
+                        <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={item.name}
+                            onPress={() =>
+                                router.push({ pathname: "/chats/[chatId]", params: { chatId: item.chat.id } })
+                            }
+                            className="flex-row items-center gap-3 px-4 py-3 active:bg-slate-100 dark:active:bg-slate-800"
                         >
-                            <Image
-                                source={require("@/assets/images/placeholders/profile_placeholder.png")}
-                                style={styles.image}
-                            />
-                            <View className="w-full">
-                                <View className="flex-row pr-16">
-                                    <Text className="text-xl font-bold">
-                                        {chat.name}
+                            <Avatar name={item.name} id={item.chat.id} />
+                            <View className="flex-1">
+                                <View className="flex-row items-center">
+                                    <Text
+                                        numberOfLines={1}
+                                        className={`flex-1 text-base text-slate-900 dark:text-slate-100 ${item.unread ? "font-bold" : "font-medium"}`}
+                                    >
+                                        {item.name}
                                     </Text>
-                                    <Text className="ml-auto text-sm font-light text-gray-400">
-                                        {chat.messages.length > 0
-                                            ? new Date(
-                                                  chat.messages[0].date,
-                                              ).toLocaleTimeString([], {
-                                                  day: "2-digit",
-                                                  month: "2-digit",
-                                                  year: "numeric",
-                                                  hour: "2-digit",
-                                                  minute: "2-digit",
-                                              })
-                                            : ""}
-                                    </Text>
+                                    {item.last ? (
+                                        <Text className="ml-2 text-xs text-slate-400">
+                                            {formatTime(item.last.createdAt)}
+                                        </Text>
+                                    ) : null}
                                 </View>
-                                <Text>
-                                    {chat.messages && chat.messages.length > 0
-                                        ? chat.messages[0].content
-                                        : "No messages"}
-                                </Text>
+                                <View className="mt-0.5 flex-row items-center">
+                                    <Text
+                                        numberOfLines={1}
+                                        className="flex-1 text-sm text-slate-500 dark:text-slate-400"
+                                    >
+                                        {item.last
+                                            ? `${author ? `${author} : ` : ""}${item.last.content}`
+                                            : t("chats.noMessages")}
+                                    </Text>
+                                    <Badge count={item.unread} />
+                                </View>
                             </View>
-                        </View>
-                        <View
-                            className="my-1 h-1 w-full"
-                            key={"Nessage Chat separator number " + index}
-                            lightColor="#eee"
-                            darkColor="rgba(255,255,255,0.1)"
-                        />
-                    </TouchableOpacity>
-                ))}
+                        </Pressable>
+                    );
+                }}
+            />
         </View>
     );
 }
