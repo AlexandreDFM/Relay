@@ -4,11 +4,13 @@
 FROM debian:trixie AS build
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends g++ cmake ninja-build libboost-dev \
+    && apt-get install -y --no-install-recommends g++ cmake ninja-build libboost-dev ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
 COPY CMakeLists.txt CMakePresets.json ./
+COPY cmake cmake
+COPY migrations migrations
 COPY include include
 COPY src src
 COPY seed seed

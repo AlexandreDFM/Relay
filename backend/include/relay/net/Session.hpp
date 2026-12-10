@@ -1,5 +1,8 @@
 #pragma once
 
+#include "relay/Model.hpp"
+#include "relay/Router.hpp"
+
 #include <atomic>
 #include <boost/asio.hpp>
 #include <boost/beast/core.hpp>
@@ -12,13 +15,12 @@
 namespace relay {
 
 struct Config;
-class Commands;
 class SessionRegistry;
 
-/// Shared services handed to every session.
+/// Shared objects handed to every session.
 struct Context {
     const Config& config;
-    Commands& commands;
+    Router& router;
     SessionRegistry& registry;
 };
 
@@ -34,7 +36,7 @@ public:
     void close();
 
     /// Authenticated user id, or -1.
-    int userId() const { return _userId.load(); }
+    Id userId() const { return _userId.load(); }
 
 private:
     void onRequest(boost::beast::error_code ec, std::size_t bytes);
@@ -46,13 +48,14 @@ private:
     void doClose();
     void finish();
     bool originAllowed() const;
-    void setUser(int userId);
+    void updatePresence();
 
     boost::beast::websocket::stream<boost::beast::tcp_stream> _ws;
     boost::beast::flat_buffer _buffer;
     boost::beast::http::request<boost::beast::http::string_body> _request;
     std::deque<std::string> _queue;
-    std::atomic<int> _userId { -1 };
+    SessionState _state;
+    std::atomic<Id> _userId { -1 };
     bool _open = false;
     bool _closing = false;
     bool _finished = false;

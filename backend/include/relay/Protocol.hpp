@@ -1,98 +1,99 @@
 #pragma once
 
 #include <boost/json.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <vector>
 
-/// Relay wire protocol, version 1.1 (see docs/protocol.md).
+/// Relay wire protocol, version 2 (see docs/protocol.md). Every frame is a JSON object.
 ///
-/// Request:  "<opcode>\r<arg1>\r<arg2>..."  (the last argument takes the rest of the frame)
-/// Reply:    "<status> <json object>"       (exactly one reply per request, in request order)
-/// Event:    "600 <json object>"            (pushed by the server at any time)
+/// Request:  {"id": "c-1", "type": "message.send", "payload": {...}}
+/// Reply:    {"id": "c-1", "ok": true, "data": {...}}
+///           {"id": "c-1", "ok": false, "error": {"code": "FORBIDDEN", "message": "..."}}
+/// Event:    {"event": "message.created", "data": {...}}
 namespace relay {
 
-enum class Opcode : int {
-    Login = 0,
-    Logout = 1,
-    Register = 2,
-    SendMessage = 3,
-    ListChats = 4,
-    ListServers = 5,
-    EditMessage = 6,
-    ListMessages = 7,
-    CreateServer = 8,
-    CreateChat = 9,
-    DeleteServer = 10,
-    DeleteChat = 11,
-    JoinServer = 12,
-    JoinChat = 13,
-    ListUsers = 14,
+inline constexpr int protocolVersion = 2;
+
+enum class ErrorCode : std::uint8_t {
+    BadRequest,
+    Unauthorized,
+    Forbidden,
+    NotFound,
+    Conflict,
+    RateLimited,
+    Internal,
 };
 
-enum class Status : int {
-    Ok = 200,
-    BadRequest = 400,
-    Unauthorized = 401,
-    Forbidden = 403,
-    NotFound = 404,
-    Conflict = 409,
-    Internal = 500,
-    Event = 600,
-};
+std::string_view toString(ErrorCode code);
 
-/// Error reported to the client with a status code.
+/// Error reported to the client.
 class Error : public std::runtime_error {
 public:
-    Error(Status status, const std::string& message)
+    Error(ErrorCode code, const std::string& message)
         : std::runtime_error(message)
-        , _status(status)
+        , _code(code)
     {
     }
 
-    Status status() const { return _status; }
+    ErrorCode code() const { return _code; }
 
 private:
-    Status _status;
+    ErrorCode _code;
 };
 
 struct Request {
-    Opcode opcode;
-    std::vector<std::string> args;
+    std::string id;
+    std::string type;
+    boost::json::object payload;
 };
 
 /// Limits applied to user input.
 namespace limits {
+    inline constexpr std::size_t maxRequestId = 64;
     inline constexpr std::size_t maxUserName = 32;
     inline constexpr std::size_t maxEntityName = 64;
-    inline constexpr std::size_t minPassword = 4;
+    inline constexpr std::size_t minPassword = 8;
     inline constexpr std::size_t maxPassword = 128;
     inline constexpr std::size_t maxMessage = 4000;
-    inline constexpr std::size_t maxMessagesPerPage = 200;
-    inline constexpr std::size_t maxFrame = 64 * 1024;
+    inline constexpr std::size_t defaultPageSize = 50;
+    inline constexpr std::size_t maxPageSize = 100;
+    inline constexpr std::size_t maxDmMembers = 10;
+    inline constexpr std::size_t maxDevice = 128;
+    inline constexpr std::size_t maxFrame = std::size_t { 64 } * 1024;
 }
+
+/// Reads the request id of a frame, if any, so that even a malformed request gets an answer.
+std::optional<std::string> peekRequestId(std::string_view frame);
 
 /// Parses a request frame. Throws Error(BadRequest) when malformed.
 Request parseRequest(std::string_view frame);
 
-/// Strictly parses an id ("-1" is allowed for "no server"). Throws Error(BadRequest).
-int parseId(std::string_view text, std::string_view what);
+std::string formatReply(std::string_view id, boost::json::object data);
+/// An empty id is sent as null (the request id could not be read).
+std::string formatError(std::string_view id, ErrorCode code, std::string_view message);
+std::string formatEvent(std::string_view event, boost::json::object data);
 
-/// Parses a positive count bounded by max. Throws Error(BadRequest).
-std::size_t parseCount(std::string_view text, std::size_t max, std::string_view what);
+// ---- Payload accessors (throw Error(BadRequest) with the field name) ----
 
-/// Trims and validates a display name. Throws Error(BadRequest).
+std::int64_t requireId(const boost::json::object& payload, std::string_view key);
+std::optional<std::int64_t> optionalId(const boost::json::object& payload, std::string_view key);
+std::optional<std::int64_t> optionalInteger(
+    const boost::json::object& payload, std::string_view key, std::int64_t min, std::int64_t max);
+std::string_view requireString(const boost::json::object& payload, std::string_view key);
+std::optional<std::string_view> optionalString(const boost::json::object& payload, std::string_view key);
+const boost::json::array& requireArray(const boost::json::object& payload, std::string_view key);
+
+// ---- Validation (throw Error(BadRequest)) ----
+
+/// Trims and validates a user, server or channel name.
 std::string validateName(std::string_view text, std::size_t maxLength, std::string_view what);
-
-/// Validates a password. Throws Error(BadRequest).
+/// Validates a new password.
 std::string validatePassword(std::string_view text);
-
-/// Validates message content (any character but NUL, not blank). Throws Error(BadRequest).
+/// Validates message content (any character but NUL, not blank).
 std::string validateMessage(std::string_view text);
-
-std::string formatReply(Status status, const boost::json::object& body);
-std::string formatError(Status status, std::string_view message);
-std::string formatEvent(const boost::json::object& body);
 
 } // namespace relay

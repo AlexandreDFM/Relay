@@ -1,33 +1,14 @@
 #include "relay/Protocol.hpp"
 
 #include <algorithm>
-#include <array>
-#include <charconv>
 #include <format>
+
+namespace json = boost::json;
 
 namespace relay {
 
 namespace {
-    constexpr char separator = '\r';
-
-    /// Number of arguments expected by each opcode, indexed by opcode value.
-    constexpr std::array<std::size_t, 15> arity = {
-        2, // Login: name, password
-        0, // Logout
-        2, // Register: name, password
-        3, // SendMessage: serverId, chatId, content
-        0, // ListChats
-        0, // ListServers
-        4, // EditMessage: serverId, chatId, messageId, content
-        3, // ListMessages: serverId, chatId, limit
-        1, // CreateServer: name
-        2, // CreateChat: serverId, name
-        1, // DeleteServer: serverId
-        2, // DeleteChat: serverId, chatId
-        1, // JoinServer: invite
-        2, // JoinChat: serverId, invite
-        0, // ListUsers
-    };
+    constexpr std::size_t maxTypeLength = 64;
 
     bool isControl(unsigned char c)
     {
@@ -42,112 +23,208 @@ namespace {
             text.remove_suffix(1);
         return text;
     }
+
+    std::optional<json::object> parseObject(std::string_view frame)
+    {
+        if (frame.size() > limits::maxFrame)
+            return std::nullopt;
+        boost::system::error_code ec;
+        json::parse_options options;
+        options.max_depth = 16;
+        json::value value = json::parse(frame, ec, {}, options);
+        if (ec || !value.is_object())
+            return std::nullopt;
+        return std::move(value.get_object());
+    }
+
+    bool validRequestId(const json::value* id)
+    {
+        return id != nullptr && id->is_string() && !id->get_string().empty()
+            && id->get_string().size() <= limits::maxRequestId;
+    }
+
+    Error invalidField(std::string_view key, std::string_view expected)
+    {
+        return { ErrorCode::BadRequest, std::format("'{}' must be {}", key, expected) };
+    }
+
+    std::optional<std::int64_t> toInteger(const json::value& value)
+    {
+        if (value.is_int64())
+            return value.get_int64();
+        if (value.is_uint64() && value.get_uint64() <= static_cast<std::uint64_t>(INT64_MAX))
+            return static_cast<std::int64_t>(value.get_uint64());
+        return std::nullopt;
+    }
 } // namespace
+
+std::string_view toString(ErrorCode code)
+{
+    switch (code) {
+    case ErrorCode::BadRequest:
+        return "BAD_REQUEST";
+    case ErrorCode::Unauthorized:
+        return "UNAUTHORIZED";
+    case ErrorCode::Forbidden:
+        return "FORBIDDEN";
+    case ErrorCode::NotFound:
+        return "NOT_FOUND";
+    case ErrorCode::Conflict:
+        return "CONFLICT";
+    case ErrorCode::RateLimited:
+        return "RATE_LIMITED";
+    case ErrorCode::Internal:
+        return "INTERNAL";
+    }
+    return "INTERNAL";
+}
+
+std::optional<std::string> peekRequestId(std::string_view frame)
+{
+    auto object = parseObject(frame);
+    if (!object)
+        return std::nullopt;
+    const json::value* id = object->if_contains("id");
+    if (!validRequestId(id))
+        return std::nullopt;
+    return std::string(id->get_string());
+}
 
 Request parseRequest(std::string_view frame)
 {
-    if (frame.empty())
-        throw Error(Status::BadRequest, "empty request");
     if (frame.size() > limits::maxFrame)
-        throw Error(Status::BadRequest, "request too large");
+        throw Error(ErrorCode::BadRequest, "request too large");
+    auto object = parseObject(frame);
+    if (!object)
+        throw Error(ErrorCode::BadRequest, "request must be a JSON object");
 
-    auto end = frame.find(separator);
-    std::string_view opcodeText = frame.substr(0, end);
-    // Tolerate a trailing newline on argument-less requests sent by hand (e.g. "5\n").
-    while (!opcodeText.empty() && (opcodeText.back() == '\n' || opcodeText.back() == '\r'))
-        opcodeText.remove_suffix(1);
+    const json::value* id = object->if_contains("id");
+    if (!validRequestId(id))
+        throw Error(ErrorCode::BadRequest,
+            std::format("'id' must be a non-empty string of at most {} characters", limits::maxRequestId));
 
-    int value = -1;
-    auto [ptr, ec] = std::from_chars(opcodeText.data(), opcodeText.data() + opcodeText.size(), value);
-    if (opcodeText.empty() || ec != std::errc() || ptr != opcodeText.data() + opcodeText.size() || value < 0
-        || static_cast<std::size_t>(value) >= arity.size())
-        throw Error(Status::BadRequest, "unknown opcode");
+    const json::value* type = object->if_contains("type");
+    if (type == nullptr || !type->is_string() || type->get_string().empty()
+        || type->get_string().size() > maxTypeLength)
+        throw Error(ErrorCode::BadRequest, "'type' must be a non-empty string");
 
-    Request request { static_cast<Opcode>(value), {} };
-    const std::size_t expected = arity[static_cast<std::size_t>(value)];
-    if (expected == 0)
-        return request;
-
-    if (end == std::string_view::npos)
-        throw Error(Status::BadRequest, std::format("expected {} argument(s)", expected));
-
-    std::string_view rest = frame.substr(end + 1);
-    for (std::size_t i = 0; i + 1 < expected; ++i) {
-        auto next = rest.find(separator);
-        if (next == std::string_view::npos)
-            throw Error(Status::BadRequest, std::format("expected {} argument(s)", expected));
-        request.args.emplace_back(rest.substr(0, next));
-        rest.remove_prefix(next + 1);
+    Request request { std::string(id->get_string()), std::string(type->get_string()), {} };
+    if (const json::value* payload = object->if_contains("payload"); payload != nullptr && !payload->is_null()) {
+        if (!payload->is_object())
+            throw Error(ErrorCode::BadRequest, "'payload' must be an object");
+        request.payload = payload->get_object();
     }
-    // The last argument keeps every remaining byte, separators included.
-    request.args.emplace_back(rest);
     return request;
 }
 
-int parseId(std::string_view text, std::string_view what)
+std::string formatReply(std::string_view id, json::object data)
 {
-    int value = 0;
-    auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (text.empty() || text.size() > 10 || ec != std::errc() || ptr != text.data() + text.size() || value < -1)
-        throw Error(Status::BadRequest, std::format("invalid {}", what));
-    return value;
+    return json::serialize(json::object { { "id", id }, { "ok", true }, { "data", std::move(data) } });
 }
 
-std::size_t parseCount(std::string_view text, std::size_t max, std::string_view what)
+std::string formatError(std::string_view id, ErrorCode code, std::string_view message)
 {
-    std::size_t value = 0;
-    auto [ptr, ec] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (text.empty() || ec != std::errc() || ptr != text.data() + text.size() || value == 0)
-        throw Error(Status::BadRequest, std::format("invalid {}", what));
-    return std::min(value, max);
+    json::object reply;
+    if (id.empty())
+        reply["id"] = nullptr;
+    else
+        reply["id"] = id;
+    reply["ok"] = false;
+    reply["error"] = json::object { { "code", toString(code) }, { "message", message } };
+    return json::serialize(reply);
 }
+
+std::string formatEvent(std::string_view event, json::object data)
+{
+    return json::serialize(json::object { { "event", event }, { "data", std::move(data) } });
+}
+
+// ---- Payload accessors ----
+
+std::int64_t requireId(const json::object& payload, std::string_view key)
+{
+    auto id = optionalId(payload, key);
+    if (!id)
+        throw invalidField(key, "an id");
+    return *id;
+}
+
+std::optional<std::int64_t> optionalId(const json::object& payload, std::string_view key)
+{
+    return optionalInteger(payload, key, 0, INT64_MAX);
+}
+
+std::optional<std::int64_t> optionalInteger(
+    const json::object& payload, std::string_view key, std::int64_t min, std::int64_t max)
+{
+    const json::value* value = payload.if_contains(key);
+    if (value == nullptr || value->is_null())
+        return std::nullopt;
+    auto number = toInteger(*value);
+    if (!number || *number < min || *number > max)
+        throw invalidField(key, std::format("an integer between {} and {}", min, max));
+    return number;
+}
+
+std::string_view requireString(const json::object& payload, std::string_view key)
+{
+    auto text = optionalString(payload, key);
+    if (!text)
+        throw invalidField(key, "a string");
+    return *text;
+}
+
+std::optional<std::string_view> optionalString(const json::object& payload, std::string_view key)
+{
+    const json::value* value = payload.if_contains(key);
+    if (value == nullptr || value->is_null())
+        return std::nullopt;
+    if (!value->is_string())
+        throw invalidField(key, "a string");
+    return std::string_view(value->get_string());
+}
+
+const json::array& requireArray(const json::object& payload, std::string_view key)
+{
+    const json::value* value = payload.if_contains(key);
+    if (value == nullptr || !value->is_array())
+        throw invalidField(key, "an array");
+    return value->get_array();
+}
+
+// ---- Validation ----
 
 std::string validateName(std::string_view text, std::size_t maxLength, std::string_view what)
 {
     text = trim(text);
     if (text.empty())
-        throw Error(Status::BadRequest, std::format("{} is required", what));
+        throw Error(ErrorCode::BadRequest, std::format("{} is required", what));
     if (text.size() > maxLength)
-        throw Error(Status::BadRequest, std::format("{} is too long (max {} bytes)", what, maxLength));
+        throw Error(ErrorCode::BadRequest, std::format("{} is too long (max {} bytes)", what, maxLength));
     if (std::any_of(text.begin(), text.end(), [](unsigned char c) { return isControl(c); }))
-        throw Error(Status::BadRequest, std::format("{} contains invalid characters", what));
+        throw Error(ErrorCode::BadRequest, std::format("{} contains invalid characters", what));
     return std::string(text);
 }
 
 std::string validatePassword(std::string_view text)
 {
     if (text.size() < limits::minPassword || text.size() > limits::maxPassword)
-        throw Error(Status::BadRequest,
+        throw Error(ErrorCode::BadRequest,
             std::format("password must be {} to {} characters", limits::minPassword, limits::maxPassword));
     if (std::any_of(text.begin(), text.end(), [](unsigned char c) { return isControl(c); }))
-        throw Error(Status::BadRequest, "password contains invalid characters");
+        throw Error(ErrorCode::BadRequest, "password contains invalid characters");
     return std::string(text);
 }
 
 std::string validateMessage(std::string_view text)
 {
-    if (trim(text).find_first_not_of("\r\n") == std::string_view::npos)
-        throw Error(Status::BadRequest, "message is empty");
+    if (text.find_first_not_of(" \t\r\n") == std::string_view::npos)
+        throw Error(ErrorCode::BadRequest, "message is empty");
     if (text.size() > limits::maxMessage)
-        throw Error(Status::BadRequest, std::format("message is too long (max {} bytes)", limits::maxMessage));
+        throw Error(ErrorCode::BadRequest, std::format("message is too long (max {} bytes)", limits::maxMessage));
     if (text.find('\0') != std::string_view::npos)
-        throw Error(Status::BadRequest, "message contains invalid characters");
+        throw Error(ErrorCode::BadRequest, "message contains invalid characters");
     return std::string(text);
-}
-
-std::string formatReply(Status status, const boost::json::object& body)
-{
-    return std::format("{} {}", static_cast<int>(status), boost::json::serialize(body));
-}
-
-std::string formatError(Status status, std::string_view message)
-{
-    return formatReply(status, boost::json::object { { "error", message } });
-}
-
-std::string formatEvent(const boost::json::object& body)
-{
-    return formatReply(Status::Event, body);
 }
 
 } // namespace relay

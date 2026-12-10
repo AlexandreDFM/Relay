@@ -1,5 +1,7 @@
 #pragma once
 
+#include "relay/Model.hpp"
+
 #include <map>
 #include <memory>
 #include <mutex>
@@ -19,14 +21,15 @@ public:
     bool remove(const Session* session);
 
     /// Ids of the users that have at least one authenticated session.
-    std::set<int> onlineUsers() const;
-    bool isOnline(int userId, const Session* except = nullptr) const;
+    std::set<Id> onlineUsers() const;
+    bool isOnline(Id userId, const Session* except = nullptr) const;
 
     /// Sends a frame to every session of the given users, except one session.
-    void sendToUsers(const std::vector<int>& userIds, const std::string& frame, const Session* except = nullptr) const;
+    void sendToUsers(const std::vector<Id>& userIds, const std::string& frame, const Session* except = nullptr) const;
     /// Sends a frame to every authenticated session, except one session.
     void sendToAuthenticated(const std::string& frame, const Session* except = nullptr) const;
 
+    std::size_t size() const;
     void closeAll() const;
 
 private:

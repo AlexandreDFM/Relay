@@ -1,77 +1,88 @@
-#include "relay/Protocol.hpp"
+#include "TestSupport.hpp"
 
 #include <catch2/catch_test_macros.hpp>
 
 using namespace relay;
+namespace json = boost::json;
 
-TEST_CASE("parseRequest splits opcode and arguments")
+TEST_CASE("parseRequest reads id, type and payload")
 {
-    auto request = parseRequest("0\rBob\rpass");
-    CHECK(request.opcode == Opcode::Login);
-    REQUIRE(request.args.size() == 2);
-    CHECK(request.args[0] == "Bob");
-    CHECK(request.args[1] == "pass");
+    auto request = parseRequest(R"({"id":"c-1","type":"message.send","payload":{"channelId":3,"content":"a - b"}})");
+    CHECK(request.id == "c-1");
+    CHECK(request.type == "message.send");
+    CHECK(requireId(request.payload, "channelId") == 3);
+    CHECK(requireString(request.payload, "content") == "a - b");
 }
 
-TEST_CASE("the last argument keeps separators and dashes")
+TEST_CASE("the payload is optional")
 {
-    auto request = parseRequest("3\r-1\r1\rline one\rline - two / three");
-    CHECK(request.opcode == Opcode::SendMessage);
-    REQUIRE(request.args.size() == 3);
-    CHECK(request.args[2] == "line one\rline - two / three");
+    CHECK(parseRequest(R"({"id":"1","type":"user.list"})").payload.empty());
+    CHECK(parseRequest(R"({"id":"1","type":"user.list","payload":null})").payload.empty());
 }
 
-TEST_CASE("argument-less requests ignore trailing data")
+TEST_CASE("malformed requests are rejected")
 {
-    CHECK(parseRequest("5").opcode == Opcode::ListServers);
-    CHECK(parseRequest("5\n").opcode == Opcode::ListServers);
-    CHECK(parseRequest("4\r\n").opcode == Opcode::ListChats);
+    for (const char* frame :
+        { "", "{", "[]", "42", R"({"type":"x"})", R"({"id":1,"type":"x"})", R"({"id":"","type":"x"})", R"({"id":"1"})",
+            R"({"id":"1","type":""})", R"({"id":"1","type":"x","payload":[]})" })
+        CHECK(throwsCode([&] { parseRequest(frame); }, ErrorCode::BadRequest));
+
+    std::string tooLong = R"({"id":")" + std::string(limits::maxRequestId + 1, 'a') + R"(","type":"x"})";
+    CHECK(throwsCode([&] { parseRequest(tooLong); }, ErrorCode::BadRequest));
+    std::string huge = R"({"id":"1","type":"x","payload":{"content":")" + std::string(limits::maxFrame, 'a') + R"("}})";
+    CHECK(throwsCode([&] { parseRequest(huge); }, ErrorCode::BadRequest));
 }
 
-TEST_CASE("malformed requests are rejected, never crash")
+TEST_CASE("peekRequestId recovers the id of an invalid request")
 {
-    for (const char* frame : { "", "\r", "x", "99", "-1", "1a", "3\r0", "0\rBob", "6\r0\r0\r1" })
-        CHECK_THROWS_AS(parseRequest(frame), Error);
+    CHECK(peekRequestId(R"({"id":"c-7","type":42})") == "c-7");
+    CHECK_FALSE(peekRequestId("not json").has_value());
+    CHECK_FALSE(peekRequestId(R"({"id":12})").has_value());
 }
 
-TEST_CASE("parseId is strict")
+TEST_CASE("replies, errors and events are JSON objects")
 {
-    CHECK(parseId("0", "id") == 0);
-    CHECK(parseId("-1", "id") == -1);
-    CHECK(parseId("42", "id") == 42);
-    for (const char* text : { "", "1abc", "-2", " 1", "1 ", "99999999999", "1/../x" })
-        CHECK_THROWS_AS(parseId(text, "id"), Error);
+    auto reply = json::parse(formatReply("c-1", { { "n", 1 } })).as_object();
+    CHECK(reply.at("id") == "c-1");
+    CHECK(reply.at("ok") == true);
+    CHECK(reply.at("data").at("n") == 1);
+
+    auto error = json::parse(formatError("", ErrorCode::Forbidden, "no")).as_object();
+    CHECK(error.at("id").is_null());
+    CHECK(error.at("ok") == false);
+    CHECK(error.at("error").at("code") == "FORBIDDEN");
+
+    auto event = json::parse(formatEvent("message.created", { { "x", 2 } })).as_object();
+    CHECK(event.at("event") == "message.created");
+    CHECK(event.at("data").at("x") == 2);
 }
 
-TEST_CASE("parseCount is bounded")
+TEST_CASE("payload accessors check types and ranges")
 {
-    CHECK(parseCount("5", 200, "limit") == 5);
-    CHECK(parseCount("5000", 200, "limit") == 200);
-    CHECK_THROWS_AS(parseCount("0", 200, "limit"), Error);
-    CHECK_THROWS_AS(parseCount("-3", 200, "limit"), Error);
+    json::object payload { { "id", 5 }, { "negative", -1 }, { "text", "t" }, { "number", 1.5 },
+        { "list", json::array { 1 } } };
+    CHECK(requireId(payload, "id") == 5);
+    CHECK_FALSE(optionalId(payload, "missing").has_value());
+    CHECK(throwsCode([&] { requireId(payload, "negative"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([&] { requireId(payload, "number"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([&] { requireId(payload, "text"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([&] { requireString(payload, "id"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([&] { optionalInteger(payload, "id", 10, 20); }, ErrorCode::BadRequest));
+    CHECK(requireArray(payload, "list").size() == 1);
 }
 
-TEST_CASE("names are trimmed and validated")
+TEST_CASE("names, passwords and messages are validated")
 {
-    CHECK(validateName("  general ", 64, "name") == "general");
-    CHECK(validateName("my-server/2", 64, "name") == "my-server/2");
-    CHECK_THROWS_AS(validateName("   ", 64, "name"), Error);
-    CHECK_THROWS_AS(validateName(std::string(65, 'a'), 64, "name"), Error);
-    CHECK_THROWS_AS(validateName("bad\rname", 64, "name"), Error);
-}
+    CHECK(validateName("  Bob  ", limits::maxUserName, "name") == "Bob");
+    CHECK(throwsCode([] { validateName("   ", 32, "name"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateName("a\nb", 32, "name"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateName(std::string(33, 'a'), 32, "name"); }, ErrorCode::BadRequest));
 
-TEST_CASE("messages and passwords are validated")
-{
-    CHECK(validateMessage("Salut - ça va ?") == "Salut - ça va ?");
-    CHECK_THROWS_AS(validateMessage("  \r\n "), Error);
-    CHECK_THROWS_AS(validateMessage(std::string(limits::maxMessage + 1, 'a')), Error);
-    CHECK(validatePassword("pass") == "pass");
-    CHECK_THROWS_AS(validatePassword("abc"), Error);
-}
+    CHECK(throwsCode([] { validatePassword("short"); }, ErrorCode::BadRequest));
+    CHECK(validatePassword("long enough") == "long enough");
 
-TEST_CASE("replies are JSON with a status prefix")
-{
-    CHECK(formatReply(Status::Ok, { { "a", 1 } }) == R"(200 {"a":1})");
-    CHECK(formatError(Status::NotFound, "nope") == R"(404 {"error":"nope"})");
-    CHECK(formatEvent({ { "event", "x" } }) == R"(600 {"event":"x"})");
+    CHECK(validateMessage("line one\r\nline - two") == "line one\r\nline - two");
+    CHECK(throwsCode([] { validateMessage(" \r\n "); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateMessage(std::string("a\0b", 3)); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateMessage(std::string(limits::maxMessage + 1, 'a')); }, ErrorCode::BadRequest));
 }

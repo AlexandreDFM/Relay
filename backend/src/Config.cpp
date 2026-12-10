@@ -18,7 +18,7 @@
 namespace relay {
 
 namespace {
-    std::string env(const char* name, std::string fallback = {})
+    std::string env(const char* name, const std::string& fallback = {})
     {
         const char* value = std::getenv(name);
         return (value && *value) ? std::string(value) : fallback;
@@ -61,7 +61,14 @@ Config Config::fromEnvironment()
     config.host = env("RELAY_HOST", config.host);
     config.port = static_cast<std::uint16_t>(parseNumber(env("RELAY_PORT", "8080"), "RELAY_PORT", 65535));
     config.dataDir = env("RELAY_DATA_DIR", RELAY_DEFAULT_DATA_DIR);
+    config.dbPath = env("RELAY_DB_PATH", (config.dataDir / "relay.db").string());
     config.seedDir = env("RELAY_SEED_DIR", RELAY_DEFAULT_SEED_DIR);
+    const std::string trustProxy = env("RELAY_TRUST_PROXY", "0");
+    config.trustProxy = trustProxy == "1" || trustProxy == "true";
+    config.sessionTtlDays
+        = static_cast<unsigned>(parseNumber(env("RELAY_SESSION_TTL_DAYS", "30"), "RELAY_SESSION_TTL_DAYS", 3650));
+    if (config.sessionTtlDays == 0)
+        config.sessionTtlDays = 1;
     config.allowedOrigins = splitList(env("RELAY_ALLOWED_ORIGINS"));
     config.logLevel = log::parseLevel(env("RELAY_LOG_LEVEL", "info"));
 

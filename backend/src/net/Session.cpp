@@ -1,10 +1,9 @@
-#include "relay/Session.hpp"
+#include "relay/net/Session.hpp"
 
-#include "relay/Commands.hpp"
 #include "relay/Config.hpp"
 #include "relay/Log.hpp"
 #include "relay/Protocol.hpp"
-#include "relay/SessionRegistry.hpp"
+#include "relay/net/SessionRegistry.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -18,9 +17,18 @@ using tcp = net::ip::tcp;
 namespace relay {
 
 namespace {
-    std::string presenceEvent(std::string_view type, int userId)
+    std::string presenceEvent(Id userId, bool online)
     {
-        return formatEvent({ { "event", type }, { "userId", userId } });
+        return formatEvent("presence.updated", { { "userId", userId }, { "online", online } });
+    }
+
+    std::string_view trim(std::string_view text)
+    {
+        while (!text.empty() && text.front() == ' ')
+            text.remove_prefix(1);
+        while (!text.empty() && text.back() == ' ')
+            text.remove_suffix(1);
+        return text;
     }
 } // namespace
 
@@ -32,7 +40,8 @@ Session::Session(tcp::socket&& socket, Context& context)
 {
     beast::error_code ec;
     auto endpoint = beast::get_lowest_layer(_ws).socket().remote_endpoint(ec);
-    _remote = ec ? "unknown" : endpoint.address().to_string() + ":" + std::to_string(endpoint.port());
+    _state.remoteAddress = ec ? "unknown" : endpoint.address().to_string();
+    _remote = ec ? "unknown" : _state.remoteAddress + ":" + std::to_string(endpoint.port());
 }
 
 void Session::run()
@@ -57,7 +66,7 @@ bool Session::originAllowed() const
     return std::find(allowed.begin(), allowed.end(), std::string_view(origin.data(), origin.size())) != allowed.end();
 }
 
-void Session::onRequest(beast::error_code ec, std::size_t)
+void Session::onRequest(beast::error_code ec, std::size_t /*bytes*/)
 {
     if (ec || !websocket::is_upgrade(_request) || !originAllowed()) {
         if (!ec)
@@ -65,6 +74,15 @@ void Session::onRequest(beast::error_code ec, std::size_t)
         beast::error_code ignored;
         beast::get_lowest_layer(_ws).socket().shutdown(tcp::socket::shutdown_both, ignored);
         return;
+    }
+
+    // Behind a reverse proxy, the client address is the last entry the proxy appended.
+    if (_context.config.trustProxy) {
+        auto forwarded = _request["X-Forwarded-For"];
+        std::string_view list(forwarded.data(), forwarded.size());
+        if (auto last = trim(list.substr(list.rfind(',') == std::string_view::npos ? 0 : list.rfind(',') + 1));
+            !last.empty())
+            _state.remoteAddress = std::string(last);
     }
 
     beast::get_lowest_layer(_ws).expires_never();
@@ -94,7 +112,7 @@ void Session::doRead()
     _ws.async_read(_buffer, beast::bind_front_handler(&Session::onRead, shared_from_this()));
 }
 
-void Session::onRead(beast::error_code ec, std::size_t)
+void Session::onRead(beast::error_code ec, std::size_t /*bytes*/)
 {
     if (ec) {
         if (ec != websocket::error::closed)
@@ -103,29 +121,39 @@ void Session::onRead(beast::error_code ec, std::size_t)
         return;
     }
 
+    if (!_ws.got_text()) {
+        _buffer.consume(_buffer.size());
+        send(formatError({}, ErrorCode::BadRequest, "binary frames are not supported"));
+        doRead();
+        return;
+    }
+
     std::string frame = beast::buffers_to_string(_buffer.data());
     _buffer.consume(_buffer.size());
 
-    CommandResult result = _context.commands.handle(_userId.load(), frame);
-    if (result.userId)
-        setUser(*result.userId);
-
+    RouteResult result = _context.router.handle(_state, frame);
     send(std::move(result.reply));
-    for (const auto& event : result.events)
-        _context.registry.sendToUsers(event.recipients, event.frame, this);
+    updatePresence();
+    for (const auto& event : result.events) {
+        if (event.broadcast)
+            _context.registry.sendToAuthenticated(event.frame, this);
+        else
+            _context.registry.sendToUsers(event.recipients, event.frame, this);
+    }
 
     doRead();
 }
 
-void Session::setUser(int userId)
+void Session::updatePresence()
 {
-    int previous = _userId.exchange(userId);
+    const Id userId = _state.userId.value_or(-1);
+    const Id previous = _userId.exchange(userId);
     if (previous == userId)
         return;
     if (previous >= 0 && !_context.registry.isOnline(previous))
-        _context.registry.sendToAuthenticated(presenceEvent("user.offline", previous));
+        _context.registry.sendToAuthenticated(presenceEvent(previous, false));
     if (userId >= 0 && !_context.registry.isOnline(userId, this))
-        _context.registry.sendToAuthenticated(presenceEvent("user.online", userId), this);
+        _context.registry.sendToAuthenticated(presenceEvent(userId, true), this);
 }
 
 void Session::send(std::string frame)
@@ -145,7 +173,7 @@ void Session::doWrite()
     _ws.async_write(net::buffer(_queue.front()), beast::bind_front_handler(&Session::onWrite, shared_from_this()));
 }
 
-void Session::onWrite(beast::error_code ec, std::size_t)
+void Session::onWrite(beast::error_code ec, std::size_t /*bytes*/)
 {
     if (ec) {
         log::debug("write to {} failed: {}", _remote, ec.message());
@@ -186,55 +214,11 @@ void Session::finish()
     _open = false;
     _queue.clear();
 
-    int userId = _userId.load();
-    bool wentOffline = _context.registry.remove(this);
+    const Id userId = _userId.load();
+    const bool wentOffline = _context.registry.remove(this);
     if (wentOffline)
-        _context.registry.sendToAuthenticated(presenceEvent("user.offline", userId));
+        _context.registry.sendToAuthenticated(presenceEvent(userId, false));
     log::info("client disconnected: {}", _remote);
-}
-
-// ---- Listener ----
-
-Listener::Listener(net::io_context& ioc, const tcp::endpoint& endpoint, Context& context)
-    : _ioc(ioc)
-    , _acceptor(net::make_strand(ioc))
-    , _context(context)
-{
-    _acceptor.open(endpoint.protocol());
-    _acceptor.set_option(net::socket_base::reuse_address(true));
-    _acceptor.bind(endpoint);
-    _acceptor.listen(net::socket_base::max_listen_connections);
-}
-
-void Listener::run()
-{
-    doAccept();
-}
-
-void Listener::stop()
-{
-    net::post(_acceptor.get_executor(), [self = shared_from_this()] {
-        beast::error_code ignored;
-        self->_acceptor.close(ignored);
-    });
-}
-
-void Listener::doAccept()
-{
-    _acceptor.async_accept(net::make_strand(_ioc), beast::bind_front_handler(&Listener::onAccept, shared_from_this()));
-}
-
-void Listener::onAccept(beast::error_code ec, tcp::socket socket)
-{
-    if (ec) {
-        if (ec != net::error::operation_aborted)
-            log::warn("accept failed: {}", ec.message());
-        if (!_acceptor.is_open())
-            return;
-    } else {
-        std::make_shared<Session>(std::move(socket), _context)->run();
-    }
-    doAccept();
 }
 
 } // namespace relay

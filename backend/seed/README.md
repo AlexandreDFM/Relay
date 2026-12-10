@@ -1,10 +1,11 @@
 # Demo seed
 
-These JSON files are the initial content of the Relay database.
+These JSON files (in the v1 data format) are the demo content of Relay.
 
-On startup, the server copies this folder into its data directory (`RELAY_DATA_DIR`,
-`backend/Database/` by default) **only if that directory has no `User.json` yet**.
-The data directory is ignored by git: runtime changes never touch this seed.
+On first start, when its SQLite database has no user yet, the server imports them into the
+database (`RELAY_DB_PATH`, `backend/Database/relay.db` by default). If the data directory
+(`RELAY_DATA_DIR`) holds v1 files of its own (`User.json`, …), those are imported instead.
+Passwords are hashed with Argon2id during the import; the database is ignored by git.
 
 To reset the local database:
 
@@ -21,5 +22,5 @@ rm -rf backend/Database
 | Bull | pass     |
 | Jack | pass     |
 
-These credentials are for local demos only. Passwords are stored in clear text
-until password hashing lands.
+These credentials are for local demos only. Accounts created in the app need a password of at
+least 8 characters.
