@@ -34,7 +34,7 @@ export async function removeItem(key: string): Promise<void> {
 
 /**
  * Credentials are needed to log in again after a reconnection until the server issues
- * session tokens (UPDATE.md, phase 2). They are only persisted where storage is encrypted.
+ * session tokens (protocol v2). They are only persisted where storage is encrypted.
  */
 export const canPersistCredentials = !isWeb;
 

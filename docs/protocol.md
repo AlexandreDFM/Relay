@@ -118,5 +118,4 @@ Events go to the other sessions concerned (the session that sent the request get
 | Message content split on `\r` and suffixed with a space | Content kept verbatim |
 | No opcode to list users | `14` list users, with presence events |
 
-The next protocol version (v2, JSON requests with ids, sessions tokens) is described in
-[UPDATE.md](../UPDATE.md#phase-2--protocole-v2-sqlite-et-serveur-asynchrone).
+The next protocol version (v2) will add request ids and session tokens.

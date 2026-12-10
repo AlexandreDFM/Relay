@@ -22,4 +22,4 @@ rm -rf backend/Database
 | Jack | pass     |
 
 These credentials are for local demos only. Passwords are stored in clear text
-until password hashing lands (see `UPDATE.md`, phase 2).
+until password hashing lands.

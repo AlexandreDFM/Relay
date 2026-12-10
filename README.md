@@ -1,6 +1,6 @@
 # Relay
 
-Relay is a real-time chat application: users join servers, talk in chats and see who is online. It is made of two parts that talk over a single WebSocket connection:
+Relay is a real-time chat application, originally built as a class project by the SK Butterflies group: users join servers, talk in chats and see who is online. It is made of two parts that talk over a single WebSocket connection:
 
 | Part | Stack | Folder |
 |---|---|---|
@@ -34,7 +34,7 @@ The server data lives in the `relay-data` named volume. On first start it is fil
 |---|---|
 | Bob, Bill, Bull, Jack | `pass` |
 
-These accounts exist for demos only. Passwords are not hashed yet: see [UPDATE.md](UPDATE.md), phase 2.
+These accounts exist for demos only. Passwords are not hashed yet.
 
 ## Local development
 
@@ -102,11 +102,13 @@ backend/        C++ server (include/, src/, tests/, seed/, scripts/)
 frontend/       Expo application (app/ routes, components/, lib/ protocol and client, store/)
 docs/           protocol specification
 documentation/  UML diagrams and their generator
-REPORT.md       audit of the project
-UPDATE.md       feature roadmap
 CHANGELOG.md    release notes
 ```
 
 ## Roadmap
 
-[UPDATE.md](UPDATE.md) lists the planned work: SQLite storage and password hashing, accounts, direct messages, server and chat management, notifications, then voice and video calls.
+Planned work: SQLite storage and password hashing, accounts, direct messages, server and chat management, notifications, then voice and video calls.
+
+## License
+
+[MIT](LICENSE) © 2024 SK Butterflies

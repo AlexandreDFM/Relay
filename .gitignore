@@ -58,3 +58,7 @@ backend/Database/
 .env.*
 !.env.example
 !*.template
+
+# Local working notes (audit and roadmap), kept out of the repository
+/REPORT.md
+/UPDATE.md

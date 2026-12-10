@@ -16,6 +16,7 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - Client unit tests (Jest) for the protocol, the WebSocket client and the state reducers.
 - Docker images for both parts (non-root server, nginx for the web app) and a working `docker-compose.yml`.
 - `.editorconfig`, `.clang-format`, ESLint and Prettier configuration, `.env.example`.
+- MIT license.
 
 ### Changed
 
