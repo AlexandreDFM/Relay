@@ -4,11 +4,19 @@ All notable changes to this project are listed here. The format follows [Keep a 
 
 ## [Unreleased]
 
-Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0, 1 and 3).
+Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0, 1 and 3), then protocol v2 on SQLite with real authentication (phase 2).
 
 ### Added
 
-- Protocol v1.1, documented in `docs/protocol.md`: one reply per request, JSON payloads, events that carry their data, presence (opcode 14).
+- Protocol v2 (`docs/protocol.md`): string request types (`auth.login`, `message.send`, …), request ids echoed in replies, typed error codes and events. Version 1.1 is no longer accepted.
+- SQLite storage with migrations compiled into the server; JSON data from version 1 (or the demo seed) is imported into an empty database.
+- Argon2id password hashing and session tokens (stored hashed, sliding expiry, revoked on logout); the client stores the token instead of the password.
+- Roles (owner, admin, member), invite codes with optional expiry and use limit, direct messages, channel kinds.
+- Paginated message history (`before` cursor) and message deletion, with confirmation in the client.
+- Rate limiting per connection and on login and registration per IP address (`RELAY_TRUST_PROXY` behind a proxy).
+- Client: open a direct conversation from Home, load older messages when scrolling up, minimum password length of 8 characters on registration.
+- GitHub Actions workflows for the backend (sanitizers, tests, smoke test, clang-tidy), the frontend and the Docker images; `.clang-tidy` configuration.
+- Protocol v1.1, documented in `docs/protocol.md`: one reply per request, JSON payloads, events that carry their data, presence (opcode 14); since replaced by v2.
 - Server configuration through `RELAY_*` environment variables.
 - CMake presets (`debug`, `release`, `asan`, `ci`), Catch2 unit tests and a Node smoke test with a fuzzing pass.
 - Demo seed in `backend/seed/`, copied into an empty data folder on first start.
@@ -21,9 +29,10 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 ### Changed
 
 - Server rewritten on asynchronous Boost.Beast: one strand and one write queue per session; shared data guarded by the store and session-registry locks.
-- Data files written atomically; IDs are never reused; legacy files are still read.
+- Data files written atomically; IDs are never reused; legacy files are still read (superseded by SQLite).
 - Invite codes are random 12-character strings; owner and author checks on every change.
 - Client migrated from npm to pnpm, and from Expo SDK 51 to SDK 58 (React Native 0.88, React 19, TypeScript 6).
+- All server dependencies (SQLite, Argon2, Catch2 and Boost when the system one is too old) fetched through CPM at pinned versions and checksums.
 - Web build exported as a single-page app.
 
 ### Fixed
@@ -38,3 +47,4 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - Runtime database and personal data from the repository.
 - Pre-filled credentials on the login screen.
 - Expo template leftovers and unused code on both sides.
+- Plain-text passwords, on the server and in client storage.

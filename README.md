@@ -4,16 +4,16 @@ Relay is a real-time chat application, originally built as a class project by th
 
 | Part | Stack | Folder |
 |---|---|---|
-| Server | C++20, Boost.Beast / Asio (asynchronous, multi-threaded), Boost.JSON, JSON files on disk | [backend/](backend/) |
+| Server | C++20, Boost.Beast / Asio (asynchronous, multi-threaded), Boost.JSON, SQLite, Argon2 | [backend/](backend/) |
 | Client | Expo SDK 58, React Native 0.88, React 19, expo-router, NativeWind, zustand (web, iOS, Android) | [frontend/](frontend/) |
 
-The wire protocol is documented in [docs/protocol.md](docs/protocol.md).
+The wire protocol (v2) is documented in [docs/protocol.md](docs/protocol.md).
 
 ```
 ┌────────────────────┐   WebSocket :8080   ┌───────────────────────────┐
 │  Expo app          │ ◄─────────────────► │  relay_socket_server      │
-│  web / iOS / Andr. │  requests, replies, │  sessions, commands,      │
-└────────────────────┘  real-time events   │  store ──► JSON files     │
+│  web / iOS / Andr. │  requests, replies, │  sessions, router,        │
+└────────────────────┘  real-time events   │  services ──► SQLite      │
                                            └───────────────────────────┘
 ```
 
@@ -26,7 +26,7 @@ docker compose up --build
 - Web app: <http://localhost:3000>
 - WebSocket server: `ws://localhost:8080`
 
-The server data lives in the `relay-data` named volume. On first start it is filled with the demo data from [backend/seed/](backend/seed/). Run `docker compose down -v` to start over from the seed.
+The server data lives in the `relay-data` named volume, as a single SQLite database (`relay.db`). On first start, when the database has no users, it is filled with the demo data from [backend/seed/](backend/seed/). Run `docker compose down -v` to start over from the seed.
 
 ### Demo accounts
 
@@ -34,13 +34,22 @@ The server data lives in the `relay-data` named volume. On first start it is fil
 |---|---|
 | Bob, Bill, Bull, Jack | `pass` |
 
-These accounts exist for demos only. Passwords are not hashed yet.
+These accounts exist for demos only. New accounts need a password of at least 8 characters.
+
+## Security model
+
+- Passwords are hashed with Argon2id (t=2, m=19 MiB, p=1); the plain password is never stored or logged.
+- Logging in returns a random session token (32 bytes). The server stores only its BLAKE2b hash, and the token expires after `RELAY_SESSION_TTL_DAYS` days without use. The client keeps the token, never the password, and only when "stay signed in" is checked (secure storage on iOS and Android, `localStorage` on the web). Logging out revokes it.
+- Every change checks ownership or role on the server (owner, admin, member).
+- Requests are rate-limited per connection, and login and registration attempts per IP address.
 
 ## Local development
 
 ### Server
 
-Requirements: a C++20 compiler with `<format>` support (GCC 13+, Clang 18+, Apple Clang 16+ or MSVC 2022), CMake 3.25+ and Ninja. Boost is taken from the system when it is recent enough (1.83+), otherwise CMake downloads a pinned Boost release.
+Requirements: a C++20 compiler with `<format>` support (GCC 13+, Clang 18+, Apple Clang 16+ or MSVC 2022), CMake 3.25+ and Ninja. Dependencies are fetched by CMake (CPM) at pinned versions and checksums: SQLite, the Argon2 reference implementation and Catch2. Boost is taken from the system when it is recent enough (1.83+), otherwise a pinned Boost release is downloaded too. Downloads are cached in `build/_cpm-cache`.
+
+Database migrations live in [backend/migrations/](backend/migrations/) and are compiled into the binary; they run on start-up.
 
 ```bash
 cd backend
@@ -52,7 +61,7 @@ ctest --preset debug            # unit tests
 node scripts/smoke-test.mjs     # end-to-end check against a running server (Node 22+)
 ```
 
-Available presets: `debug`, `release`, `asan`, `ci` (warnings as errors).
+Available presets: `debug`, `release`, `asan`, `ci` (warnings as errors, sanitizers). Static analysis uses the [.clang-tidy](.clang-tidy) file at the root: `run-clang-tidy -p build/debug 'backend/(src|tests)/'` (clang-tidy 19 on Linux, as in CI).
 
 ### Client
 
@@ -81,8 +90,11 @@ pnpm start                      # Expo dev server: press w (web), i (iOS) or a (
 |---|---|---|
 | `RELAY_HOST` | `0.0.0.0` | listening address |
 | `RELAY_PORT` | `8080` | listening port |
-| `RELAY_DATA_DIR` | `backend/Database` (`/data` in Docker) | where the JSON data files are written |
-| `RELAY_SEED_DIR` | `backend/seed` | demo data copied into an empty data folder |
+| `RELAY_DATA_DIR` | `backend/Database` (`/data` in Docker) | data folder; JSON files from version 1 found there are imported into a new database |
+| `RELAY_DB_PATH` | `$RELAY_DATA_DIR/relay.db` | SQLite database file |
+| `RELAY_SEED_DIR` | `backend/seed` | demo data imported into an empty database |
+| `RELAY_SESSION_TTL_DAYS` | `30` | days a session token stays valid without use |
+| `RELAY_TRUST_PROXY` | `0` | set to `1` behind a reverse proxy to rate-limit on the last `X-Forwarded-For` address |
 | `RELAY_ALLOWED_ORIGINS` | empty (all) | comma-separated list of web origins allowed to connect |
 | `RELAY_THREADS` | number of CPU cores | I/O threads |
 | `RELAY_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
@@ -103,11 +115,20 @@ frontend/       Expo application (app/ routes, components/, lib/ protocol and cl
 docs/           protocol specification
 documentation/  UML diagrams and their generator
 CHANGELOG.md    release notes
+.github/        CI workflows: backend (build, tests, smoke test, clang-tidy), frontend, Docker images
 ```
+
+## Continuous integration
+
+GitHub Actions runs on every pull request and on `main`:
+
+- **Backend**: `ci` preset build with ASan and UBSan, unit tests, the smoke test against a running server, and clang-tidy.
+- **Frontend**: type checking, lint, formatting, unit tests and the web export.
+- **Docker**: both images are built; version tags (`v*`) push them to the GitHub Container Registry.
 
 ## Roadmap
 
-Planned work: SQLite storage and password hashing, accounts, direct messages, server and chat management, notifications, then voice and video calls.
+Done: SQLite storage, password hashing and session tokens, direct messages, paginated history, message editing and deletion, roles. Planned: account management (profile, password change), server and channel administration screens, push notifications, then voice and video calls.
 
 ## License
 
