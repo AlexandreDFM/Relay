@@ -1,5 +1,6 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
 import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
     ActivityIndicator,
@@ -49,6 +50,7 @@ export default function ChatScreen() {
     const [error, setError] = useState<string | null>(null);
     const [sending, setSending] = useState(false);
     const inputRef = useRef<TextInputInstance>(null);
+    const headerHeight = useHeaderHeight();
 
     // Mark the conversation as read while it is on screen.
     useFocusEffect(
@@ -155,6 +157,8 @@ export default function ChatScreen() {
         <KeyboardAvoidingView
             className="flex-1 bg-white dark:bg-slate-900"
             behavior={Platform.OS === "ios" ? "padding" : undefined}
+            // The screen starts below the (opaque) header: shift by its real height, not a fixed guess.
+            keyboardVerticalOffset={Platform.OS === "ios" ? headerHeight : 0}
         >
             <Stack.Screen options={{ title }} />
             <ConnectionBanner />

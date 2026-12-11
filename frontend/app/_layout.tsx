@@ -66,7 +66,16 @@ export default function RootLayout() {
     return (
         <ThemeProvider value={navigationTheme}>
             <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
-            <Stack screenOptions={{ headerShown: false }}>
+            <Stack
+                screenOptions={{
+                    headerShown: false,
+                    // iOS 26 native headers are transparent by default: keep content from sliding under them.
+                    headerTransparent: false,
+                    headerStyle: {
+                        backgroundColor: (colorScheme === "dark" ? palette.dark : palette.light).background,
+                    },
+                }}
+            >
                 <Stack.Protected guard={!!user}>
                     <Stack.Screen name="(tabs)" />
                     <Stack.Screen
