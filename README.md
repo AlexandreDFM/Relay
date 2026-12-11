@@ -136,6 +136,19 @@ The mobile end-to-end tests ([frontend/e2e/](frontend/e2e/README.md)) are not in
 
 Done: SQLite storage, password hashing and session tokens, direct messages, paginated history, message editing and deletion, roles. Planned: account management (profile, password change), server and channel administration screens, push notifications, then voice and video calls.
 
+## Background
+
+Relay started as a class project of the SK Butterflies group, from October to December 2024 (final delivery on 23 December 2024). The goal was a real-time communication platform for gamers: text, then voice and video, with low latency and a small CPU and memory footprint while a game is running. The 2024 version delivered text chat over WebSocket; voice was started but not finished in time. A [demo of that version](https://youtu.be/PMgWmSL77a4) is on YouTube.
+
+| Member | Role in 2024 |
+|---|---|
+| Alexandre De Freitas Martins | server and client |
+| Ewen Briand | server |
+| Hugo Martins Gandra | client |
+| Tom Daniel | client |
+
+Since then the project has been reworked (see [CHANGELOG.md](CHANGELOG.md)).
+
 ## Contributing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md). The original class documentation of the SK Butterflies group is kept in a [private folder](https://drive.google.com/drive/folders/1LbJxxX0sLiDyU4Rw9Cms9bR6e1Bu_dvf?usp=drive_link).
