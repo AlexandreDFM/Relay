@@ -12,6 +12,7 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - SQLite storage with migrations compiled into the server; JSON data from version 1 (or the demo seed) is imported into an empty database.
 - Argon2id password hashing and session tokens (stored hashed, sliding expiry, revoked on logout); the client stores the token instead of the password.
 - Roles (owner, admin, member), invite codes with optional expiry and use limit, direct messages, channel kinds.
+- Server administration in the client: create or join a server, share an invite, add and delete channels, promote or demote admins, remove members, leave or delete a server; new `server.leave`, `member.remove` and `member.setRole` commands.
 - Paginated message history (`before` cursor) and message deletion, with confirmation in the client.
 - Rate limiting per connection and on login and registration per IP address (`RELAY_TRUST_PROXY` behind a proxy).
 - Client: open a direct conversation from Home, load older messages when scrolling up, minimum password length of 8 characters on registration.

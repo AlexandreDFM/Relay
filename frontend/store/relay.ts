@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import { create } from "zustand";
 
 import { resolveServerUrl } from "@/lib/config";
-import { RelayError, type Channel, type Message } from "@/lib/protocol";
+import { RelayError, type Channel, type Invite, type Message, type RelayEvent, type Server } from "@/lib/protocol";
 import { RelayClient, type ConnectionState } from "@/lib/relayClient";
 import { clearSession, loadSession, saveSession } from "@/lib/storage";
 
@@ -32,6 +32,17 @@ interface RelayState extends DataState {
     deleteMessage: (channelId: number, messageId: number) => Promise<void>;
     /** Opens (or creates) the direct conversation with a user and returns its channel. */
     openDirectMessage: (userId: number) => Promise<Channel>;
+    /** Creates a server (with its general channel) and returns it. */
+    createServer: (name: string) => Promise<Server>;
+    /** Joins a server with an invite code and returns it. */
+    joinServer: (code: string) => Promise<Server>;
+    createInvite: (serverId: number) => Promise<Invite>;
+    createChannel: (serverId: number, name: string) => Promise<Channel>;
+    deleteChannel: (channel: Channel) => Promise<void>;
+    deleteServer: (serverId: number) => Promise<void>;
+    leaveServer: (serverId: number) => Promise<void>;
+    removeMember: (serverId: number, userId: number) => Promise<void>;
+    setRole: (serverId: number, userId: number, role: "admin" | "member") => Promise<void>;
     setActiveChannel: (channelId: number | null) => void;
     clearNotifications: () => void;
 }
@@ -41,6 +52,14 @@ let token: string | null = null;
 const olderLoads = new Set<number>();
 
 const serverUrl = resolveServerUrl();
+
+/**
+ * Applies the event that other sessions receive for a change made here: the server does not send
+ * it back to the session that made the change.
+ */
+function applyOwn(event: RelayEvent): void {
+    useRelay.setState((state) => applyEvent(state, event).patch);
+}
 
 export const client = new RelayClient({
     url: serverUrl,
@@ -173,6 +192,52 @@ export const useRelay = create<RelayState>((set, get) => ({
                 [channelId]: (state.messages[channelId] ?? []).filter((m) => m.id !== messageId),
             },
         }));
+    },
+
+    createServer: async (name) => {
+        const { server, channels } = await client.request("server.create", { name });
+        applyOwn({ event: "server.created", data: { server, channels } });
+        return server;
+    },
+
+    joinServer: async (code) => {
+        const { server, channels } = await client.request("invite.accept", { code });
+        applyOwn({ event: "server.created", data: { server, channels } });
+        return server;
+    },
+
+    createInvite: async (serverId) => (await client.request("invite.create", { serverId })).invite,
+
+    createChannel: async (serverId, name) => {
+        const { channel } = await client.request("channel.create", { serverId, name });
+        applyOwn({ event: "channel.created", data: { channel } });
+        return channel;
+    },
+
+    deleteChannel: async (channel) => {
+        await client.request("channel.delete", { channelId: channel.id });
+        applyOwn({ event: "channel.deleted", data: { channelId: channel.id, serverId: channel.serverId } });
+    },
+
+    deleteServer: async (serverId) => {
+        await client.request("server.delete", { serverId });
+        applyOwn({ event: "server.deleted", data: { serverId } });
+    },
+
+    leaveServer: async (serverId) => {
+        await client.request("server.leave", { serverId });
+        const me = get().user;
+        if (me) applyOwn({ event: "server.member_left", data: { serverId, userId: me.id } });
+    },
+
+    removeMember: async (serverId, userId) => {
+        await client.request("member.remove", { serverId, userId });
+        applyOwn({ event: "server.member_left", data: { serverId, userId } });
+    },
+
+    setRole: async (serverId, userId, role) => {
+        await client.request("member.setRole", { serverId, userId, role });
+        applyOwn({ event: "server.member_updated", data: { serverId, userId, role } });
     },
 
     openDirectMessage: async (userId) => {

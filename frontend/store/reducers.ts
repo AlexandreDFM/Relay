@@ -176,6 +176,56 @@ export function applyEvent(state: DataState, event: RelayEvent): { patch: Partia
             };
         }
 
+        case "server.member_left": {
+            const { serverId, userId } = event.data;
+            const server = state.servers[serverId];
+            const serverChannels = Object.values(state.channels).filter((channel) => channel.serverId === serverId);
+            // We left or were removed: the server and its channels go away.
+            if (userId === state.user?.id)
+                return {
+                    patch: {
+                        ...withoutChannels(
+                            state,
+                            serverChannels.map((channel) => channel.id),
+                        ),
+                        servers: omit(state.servers, serverId),
+                    },
+                    refresh: false,
+                };
+            if (!server) return { patch: {}, refresh: false };
+            const channels = { ...state.channels };
+            for (const channel of serverChannels)
+                channels[channel.id] = { ...channel, memberIds: channel.memberIds.filter((id) => id !== userId) };
+            return {
+                patch: {
+                    servers: {
+                        ...state.servers,
+                        [serverId]: { ...server, members: server.members.filter((m) => m.userId !== userId) },
+                    },
+                    channels,
+                },
+                refresh: false,
+            };
+        }
+
+        case "server.member_updated": {
+            const { serverId, userId, role } = event.data;
+            const server = state.servers[serverId];
+            if (!server) return { patch: {}, refresh: false };
+            return {
+                patch: {
+                    servers: {
+                        ...state.servers,
+                        [serverId]: {
+                            ...server,
+                            members: server.members.map((m) => (m.userId === userId ? { ...m, role } : m)),
+                        },
+                    },
+                },
+                refresh: false,
+            };
+        }
+
         case "presence.updated": {
             const { userId, online } = event.data;
             const user = state.users[userId];

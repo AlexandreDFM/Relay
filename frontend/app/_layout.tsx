@@ -83,6 +83,14 @@ export default function RootLayout() {
                         options={{ presentation: "modal", headerShown: true, title: t("notifications.title") }}
                     />
                     <Stack.Screen
+                        name="servers/new"
+                        options={{ presentation: "modal", headerShown: true, title: t("servers.newTitle") }}
+                    />
+                    <Stack.Screen
+                        name="servers/[serverId]"
+                        options={{ headerShown: true, title: t("servers.settings"), headerBackTitle: t("tabs.chats") }}
+                    />
+                    <Stack.Screen
                         name="help"
                         options={{ presentation: "modal", headerShown: true, title: t("help.title") }}
                     />
