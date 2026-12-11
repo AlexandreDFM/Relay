@@ -15,6 +15,8 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - Paginated message history (`before` cursor) and message deletion, with confirmation in the client.
 - Rate limiting per connection and on login and registration per IP address (`RELAY_TRUST_PROXY` behind a proxy).
 - Client: open a direct conversation from Home, load older messages when scrolling up, minimum password length of 8 characters on registration.
+- The web image proxies `/ws` to the server, so the web app connects on its own origin (`wss://` behind HTTPS); in Docker Compose the server trusts that proxy and its port is published on `127.0.0.1` only.
+- `docs/architecture.md` with Mermaid diagrams (components, request flow, sessions, data model) and `CONTRIBUTING.md`.
 - GitHub Actions workflows for the backend (sanitizers, tests, smoke test, clang-tidy), the frontend and the Docker images; `.clang-tidy` configuration.
 - Protocol v1.1, documented in `docs/protocol.md`: one reply per request, JSON payloads, events that carry their data, presence (opcode 14); since replaced by v2.
 - Server configuration through `RELAY_*` environment variables.
@@ -48,3 +50,5 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - Pre-filled credentials on the login screen.
 - Expo template leftovers and unused code on both sides.
 - Plain-text passwords, on the server and in client storage.
+- Outdated UML diagrams and their generator script (`documentation/`), replaced by `docs/architecture.md`.
+- The personal photo used as profile picture (replaced by the user's initials), and unused images and test dependencies.

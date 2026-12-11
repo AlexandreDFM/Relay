@@ -7,7 +7,7 @@ Relay is a real-time chat application, originally built as a class project by th
 | Server | C++20, Boost.Beast / Asio (asynchronous, multi-threaded), Boost.JSON, SQLite, Argon2 | [backend/](backend/) |
 | Client | Expo SDK 58, React Native 0.88, React 19, expo-router, NativeWind, zustand (web, iOS, Android) | [frontend/](frontend/) |
 
-The wire protocol (v2) is documented in [docs/protocol.md](docs/protocol.md).
+The wire protocol (v2) is documented in [docs/protocol.md](docs/protocol.md), and the architecture, with diagrams, in [docs/architecture.md](docs/architecture.md).
 
 ```
 ┌────────────────────┐   WebSocket :8080   ┌───────────────────────────┐
@@ -24,7 +24,9 @@ docker compose up --build
 ```
 
 - Web app: <http://localhost:3000>
-- WebSocket server: `ws://localhost:8080`
+- WebSocket server: `ws://localhost:3000/ws` through the nginx proxy of the web app, or `ws://localhost:8080` directly from this machine (for the mobile apps in development)
+
+In production, put a TLS terminator (Caddy, Traefik, a load balancer…) in front of port 3000: the web app then connects in `wss://` to `/ws` on its own origin, with no other setting. The server trusts the `X-Forwarded-For` header set by nginx (`RELAY_TRUST_PROXY=1`), which is why port 8080 is only published on `127.0.0.1`.
 
 The server data lives in the `relay-data` named volume, as a single SQLite database (`relay.db`). On first start, when the database has no users, it is filled with the demo data from [backend/seed/](backend/seed/). Run `docker compose down -v` to start over from the seed.
 
@@ -80,7 +82,7 @@ pnpm start                      # Expo dev server: press w (web), i (iOS) or a (
 | `pnpm test` | unit tests (Jest) |
 | `pnpm lint` / `pnpm typecheck` / `pnpm format:check` | quality checks |
 | `pnpm build:web` | static web export in `dist/` |
-| `pnpm doctor` | Expo dependency check |
+| `pnpm doctor` | Expo dependency check (runs `expo-doctor` through `pnpm dlx`; some checks need `npm` on the `PATH`) |
 
 ## Configuration
 
@@ -103,17 +105,16 @@ pnpm start                      # Expo dev server: press w (web), i (iOS) or a (
 
 | Variable | Description |
 |---|---|
-| `EXPO_PUBLIC_WS_URL` | WebSocket URL of the server. When unset, the web app connects to port 8080 of the host serving the page, and a device in development to the machine running Expo. |
+| `EXPO_PUBLIC_WS_URL` | WebSocket URL of the server. On the web, a path such as `/ws` is resolved against the page (`wss://` when the page uses HTTPS). When unset, the web app connects to port 8080 of the host serving the page, and a device in development to the machine running Expo. |
 
-With Docker, pass it at build time: `EXPO_PUBLIC_WS_URL=wss://relay.example.com docker compose build frontend`.
+The Docker image is built with `/ws` and proxies it to `RELAY_BACKEND` (default `backend:8080`, set at run time). To point the bundle at another server, pass it at build time: `EXPO_PUBLIC_WS_URL=wss://relay.example.com docker compose build frontend`.
 
 ## Repository layout
 
 ```
 backend/        C++ server (include/, src/, tests/, seed/, scripts/)
 frontend/       Expo application (app/ routes, components/, lib/ protocol and client, store/)
-docs/           protocol specification
-documentation/  UML diagrams and their generator
+docs/           protocol specification and architecture (with diagrams)
 CHANGELOG.md    release notes
 .github/        CI workflows: backend (build, tests, smoke test, clang-tidy), frontend, Docker images
 ```
@@ -129,6 +130,10 @@ GitHub Actions runs on every pull request and on `main`:
 ## Roadmap
 
 Done: SQLite storage, password hashing and session tokens, direct messages, paginated history, message editing and deletion, roles. Planned: account management (profile, password change), server and channel administration screens, push notifications, then voice and video calls.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). The original class documentation of the SK Butterflies group is kept in a [private folder](https://drive.google.com/drive/folders/1LbJxxX0sLiDyU4Rw9Cms9bR6e1Bu_dvf?usp=drive_link).
 
 ## License
 
