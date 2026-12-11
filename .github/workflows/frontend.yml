@@ -4,8 +4,8 @@ on:
   push:
     branches: [main, dev]
     paths: ["frontend/**", ".github/workflows/frontend.yml"]
+  # Every pull request runs it: branch protection requires this check.
   pull_request:
-    paths: ["frontend/**", ".github/workflows/frontend.yml"]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
