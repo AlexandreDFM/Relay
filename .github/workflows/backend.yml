@@ -1,0 +1,90 @@
+name: Backend
+
+on:
+  push:
+    branches: [main, dev]
+    paths: ["backend/**", "CMakeLists.txt", ".clang-tidy", ".github/workflows/backend.yml"]
+  # Every pull request runs it: branch protection requires this check.
+  pull_request:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: backend
+
+jobs:
+  test:
+    name: Build, test and smoke test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build libboost-dev
+
+      - name: Cache CPM sources
+        uses: actions/cache@v6
+        with:
+          path: backend/build/_cpm-cache
+          key: cpm-${{ runner.os }}-${{ hashFiles('backend/CMakeLists.txt', 'backend/cmake/**') }}
+
+      - name: Configure (warnings as errors, ASan and UBSan)
+        run: cmake --preset ci -G Ninja
+
+      - name: Build
+        run: cmake --build --preset ci
+
+      - name: Unit tests
+        run: ctest --preset ci
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Smoke test against a running server
+        env:
+          RELAY_DATA_DIR: ${{ runner.temp }}/relay-data
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          ./build/ci/relay_socket_server > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          for _ in $(seq 1 50); do
+            (echo > /dev/tcp/127.0.0.1/8080) 2>/dev/null && break
+            sleep 0.2
+          done
+          status=0
+          node scripts/smoke-test.mjs --fuzz-seconds 10 || status=$?
+          kill -INT "$server"
+          wait "$server" || status=$?
+          cat "$RUNNER_TEMP/server.log"
+          if grep -qE "ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:" "$RUNNER_TEMP/server.log"; then status=1; fi
+          exit "$status"
+
+  clang-tidy:
+    name: clang-tidy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build libboost-dev clang-tidy-19
+
+      - name: Cache CPM sources
+        uses: actions/cache@v6
+        with:
+          path: backend/build/_cpm-cache
+          key: cpm-${{ runner.os }}-${{ hashFiles('backend/CMakeLists.txt', 'backend/cmake/**') }}
+
+      # Configure and build so generated sources and fetched headers exist.
+      - name: Configure and build
+        run: cmake --preset debug -G Ninja && cmake --build --preset debug
+
+      - name: Run clang-tidy
+        run: run-clang-tidy-19 -clang-tidy-binary clang-tidy-19 -p build/debug -quiet -warnings-as-errors='*' 'backend/(src|tests)/'

@@ -1,40 +1,19 @@
 import { Link, Stack } from "expo-router";
-import { StyleSheet } from "react-native";
+import { Text, View } from "react-native";
 
-import { Text, View } from "@/components/Themed";
+import { useT } from "@/lib/i18n";
 
 export default function NotFoundScreen() {
+    const t = useT();
     return (
         <>
-            <Stack.Screen options={{ title: "Oops!" }} />
-            <View style={styles.container}>
-                <Text style={styles.title}>This screen doesn't exist.</Text>
-
-                <Link href="/" style={styles.link}>
-                    <Text style={styles.linkText}>Go to home screen!</Text>
+            <Stack.Screen options={{ title: "Oops!", headerShown: true }} />
+            <View className="flex-1 items-center justify-center bg-white p-6 dark:bg-slate-900">
+                <Text className="text-xl font-bold text-slate-900 dark:text-slate-100">{t("notFound.title")}</Text>
+                <Link href="/" className="mt-4 py-4">
+                    <Text className="text-brand-500">{t("notFound.goHome")}</Text>
                 </Link>
             </View>
         </>
     );
 }
-
-const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-        alignItems: "center",
-        justifyContent: "center",
-        padding: 20,
-    },
-    title: {
-        fontSize: 20,
-        fontWeight: "bold",
-    },
-    link: {
-        marginTop: 15,
-        paddingVertical: 15,
-    },
-    linkText: {
-        fontSize: 14,
-        color: "#2e78b7",
-    },
-});

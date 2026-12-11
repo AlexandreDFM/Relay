@@ -1,0 +1,48 @@
+# Server channel: send, get Bill's real-time reply, then edit and delete with a long press.
+appId: dev.relay.app
+---
+- tapOn:
+    id: tab.chats
+- tapOn: "my BBB Serv · #Super BBB"
+- extendedWaitUntil:
+    visible:
+      id: chat.input
+    timeout: 10000
+- tapOn:
+    id: chat.input
+- inputText: Hi from mobile
+- takeScreenshot: screenshots/03-typing
+- tapOn:
+    id: chat.send
+- extendedWaitUntil:
+    visible: "Reply from Bill.*"
+    timeout: 10000
+
+# Long press opens the action bar, even with the keyboard open.
+- longPressOn: "Hi from mobile.*"
+- tapOn:
+    id: chat.action.edit
+- eraseText: 20
+- inputText: Hi from mobile (edited)
+# The "Editing message" bar moves the composer: tap once the layout has settled.
+- waitForAnimationToEnd
+- tapOn:
+    id: chat.send
+# Edit mode closes once the server has accepted the change (the composer text
+# alone would match the message below).
+- extendedWaitUntil:
+    notVisible: Editing message
+    timeout: 10000
+- assertVisible: "Hi from mobile \\(edited\\).*"
+
+- longPressOn: "Hi from mobile \\(edited\\).*"
+- tapOn:
+    id: chat.action.delete
+- assertVisible: "Delete this message for everyone?"
+- takeScreenshot: screenshots/04-delete-confirm
+- tapOn:
+    id: confirm-dialog.confirm
+- extendedWaitUntil:
+    notVisible: "Hi from mobile \\(edited\\).*"
+    timeout: 10000
+- takeScreenshot: screenshots/05-chat

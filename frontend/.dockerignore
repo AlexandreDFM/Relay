@@ -1,0 +1,9 @@
+node_modules
+dist
+web-build
+.expo
+.env
+.env*.local
+coverage
+Dockerfile
+.dockerignore

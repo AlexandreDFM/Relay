@@ -1,434 +1,346 @@
-import { useState, useEffect, useRef } from "react";
-import { Ionicons } from "@expo/vector-icons";
-import { Text, View } from "@/components/Themed";
-import { useAuth } from "@/context/AuthProvider";
-import { MessageData } from "@/types/IMessageData";
-import { useRoute } from "@react-navigation/native";
-import useServerManager from "@/hook/useServerManager";
-import { useWebSocket } from "@/context/WebsocketProvider";
-import { Button, TextInput, ScrollView, Pressable } from "react-native";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+    ActivityIndicator,
+    FlatList,
+    KeyboardAvoidingView,
+    Platform,
+    Pressable,
+    Text,
+    TextInput,
+    View,
+    type TextInputInstance,
+    type TextInputKeyPressEvent,
+} from "react-native";
 
-export const unstable_settings = {
-    layout: null, // Bypass the default layout
-};
+import { ConnectionBanner } from "@/components/ConnectionBanner";
+import { useColors } from "@/components/theme";
+import { ConfirmDialog, EmptyState } from "@/components/ui";
+import { localeOf, useT } from "@/lib/i18n";
+import { channelDisplayName, parseDate, type Message } from "@/lib/protocol";
+import { usePreferences } from "@/store/preferences";
+import { useRelay } from "@/store/relay";
 
-type UserField = "message" | "status";
+const MAX_LENGTH = 4000;
 
-export default function ChatPage() {
-    const route = useRoute();
-    const { user } = useAuth();
-    const { isLogged } = useAuth();
-    const scrollViewRef = useRef<ScrollView>(null);
-    const [input, setInput] = useState<string>("");
-    const { isConnected, broadcast } = useWebSocket();
-    const { chatId } = route.params as { chatId: string };
-    const [editInput, setEditInput] = useState<string>("");
-    const [messages, setMessages] = useState<MessageData[]>([]);
-    const [editingField, setEditingField] = useState<UserField | null>(null);
-    const [editingFieldIndex, setEditingFieldIndex] = useState<number | null>();
-    const { getChannelMessages, sendMessageOnServer, modifyMessageOnServer } =
-        useServerManager();
+export default function ChatScreen() {
+    const t = useT();
+    const colors = useColors();
+    const language = usePreferences((state) => state.language);
+    const params = useLocalSearchParams<{ chatId: string }>();
+    const channelId = Number(params.chatId);
 
+    const me = useRelay((state) => state.user);
+    const channel = useRelay((state) => state.channels[channelId]);
+    const users = useRelay((state) => state.users);
+    const servers = useRelay((state) => state.servers);
+    const messages = useRelay((state) => state.messages[channelId]);
+    const hasMore = useRelay((state) => state.hasMore[channelId] ?? false);
+    const connection = useRelay((state) => state.connection);
+    const { loadMessages, loadOlderMessages, sendMessage, editMessage, deleteMessage, setActiveChannel } =
+        useRelay.getState();
+
+    const [draft, setDraft] = useState("");
+    const [editing, setEditing] = useState<Message | null>(null);
+    const [selected, setSelected] = useState<Message | null>(null);
+    const [deleting, setDeleting] = useState<Message | null>(null);
+    const [loadingOlder, setLoadingOlder] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [sending, setSending] = useState(false);
+    const inputRef = useRef<TextInputInstance>(null);
+    const headerHeight = useHeaderHeight();
+
+    // Mark the conversation as read while it is on screen.
+    useFocusEffect(
+        useCallback(() => {
+            setActiveChannel(channelId);
+            return () => setActiveChannel(null);
+        }, [channelId, setActiveChannel]),
+    );
+
+    const channelExists = !!channel;
     useEffect(() => {
-        const fetchMessages = async () => {
-            const messages = await getChannelMessages(0, parseInt(chatId), 99);
+        if (channelExists && connection === "open") void loadMessages(channelId).catch(() => {});
+    }, [channelId, channelExists, connection, loadMessages]);
 
-            const groupMessages = (messages: string[]) => {
-                const groupedMessages: MessageData[] = [];
-                for (let i = 0; i < messages.length; i++) {
-                    const message = messages[i].split("/");
-                    groupedMessages.push({
-                        content: message[0],
-                        date: message[1],
-                        author: message[2],
-                    });
-                }
+    const title = channel ? channelDisplayName(channel, me?.id, users, servers) : "";
+    const showAuthors = !!channel && (channel.serverId !== null || channel.memberIds.length > 2);
+    // Server owners and admins can delete any message of their channels.
+    const myRole =
+        channel?.serverId != null
+            ? servers[channel.serverId]?.members.find((member) => member.userId === me?.id)?.role
+            : undefined;
+    const moderator = myRole === "owner" || myRole === "admin";
+    // Newest first, for the inverted list.
+    const items = useMemo(() => [...(messages ?? [])].reverse(), [messages]);
 
-                groupedMessages.sort((a, b) => {
-                    return (
-                        new Date(a.date).getTime() - new Date(b.date).getTime()
-                    );
-                });
+    const formatTime = (iso: string) =>
+        parseDate(iso).toLocaleTimeString(localeOf(language), { hour: "2-digit", minute: "2-digit" });
 
-                return groupedMessages;
-            };
-
-            setMessages(groupMessages(messages));
-        };
-
-        fetchMessages();
-    }, [isLogged, isConnected]);
-
-    const sendMessage = async () => {
-        const response = await sendMessageOnServer(0, parseInt(chatId), input);
-        setInput("");
-
-        // Update messages
-        const fetchMessages = async () => {
-            const messages = await getChannelMessages(0, parseInt(chatId), 99);
-
-            const groupMessages = (messages: string[]) => {
-                const groupedMessages: MessageData[] = [];
-                for (let i = 0; i < messages.length; i++) {
-                    const message = messages[i].split("/");
-                    groupedMessages.push({
-                        content: message[0],
-                        date: message[1],
-                        author: message[2],
-                    });
-                }
-
-                groupedMessages.sort((a, b) => {
-                    return (
-                        new Date(a.date).getTime() - new Date(b.date).getTime()
-                    );
-                });
-
-                return groupedMessages;
-            };
-
-            setMessages(groupMessages(messages));
-        };
-
-        setTimeout(() => {
-            fetchMessages();
-        }, 1000);
+    const loadOlder = async () => {
+        if (!hasMore || loadingOlder || connection !== "open") return;
+        setLoadingOlder(true);
+        try {
+            await loadOlderMessages(channelId);
+        } catch {
+            // Retried on the next scroll.
+        } finally {
+            setLoadingOlder(false);
+        }
     };
 
-    const modifyMessage = async ({ index }: { index: number }) => {
-        const response = await modifyMessageOnServer(
-            0,
-            parseInt(chatId),
-            index,
-            editInput,
+    const confirmDelete = async () => {
+        const message = deleting;
+        setDeleting(null);
+        if (!message) return;
+        try {
+            await deleteMessage(channelId, message.id);
+            if (editing?.id === message.id) cancelEditing();
+        } catch (caught) {
+            setError(`${t("chats.actionFailed")} : ${(caught as Error).message}`);
+        }
+    };
+
+    const startEditing = (message: Message) => {
+        setSelected(null);
+        setEditing(message);
+        setDraft(message.content);
+        setError(null);
+        inputRef.current?.focus();
+    };
+
+    const cancelEditing = () => {
+        setEditing(null);
+        setDraft("");
+    };
+
+    const submit = async () => {
+        const content = draft;
+        if (!content.trim() || sending) return;
+        setSending(true);
+        setError(null);
+        try {
+            if (editing) await editMessage(editing.id, content);
+            else await sendMessage(channelId, content);
+            setDraft("");
+            setEditing(null);
+        } catch (caught) {
+            setError(`${t("chats.sendFailed")} : ${(caught as Error).message}`);
+        } finally {
+            setSending(false);
+        }
+    };
+
+    // On the web, Enter sends and Shift+Enter adds a line.
+    const onKeyPress = (event: TextInputKeyPressEvent) => {
+        const native = event.nativeEvent as TextInputKeyPressEvent["nativeEvent"] & { shiftKey?: boolean };
+        if (Platform.OS === "web" && native.key === "Enter" && !native.shiftKey) {
+            event.preventDefault();
+            void submit();
+        } else if (native.key === "Escape" && editing) {
+            cancelEditing();
+        }
+    };
+
+    if (!channel) {
+        return (
+            <View className="flex-1 bg-white dark:bg-slate-900">
+                <Stack.Screen options={{ title: "" }} />
+                <EmptyState>{t("chats.unknownChat")}</EmptyState>
+            </View>
         );
-        setEditInput("");
-        setEditingField(null);
-        setEditingFieldIndex(null);
-        // Update messages
-        const fetchMessages = async () => {
-            const messages = await getChannelMessages(0, parseInt(chatId), 99);
-
-            const groupMessages = (messages: string[]) => {
-                const groupedMessages: MessageData[] = [];
-                for (let i = 0; i < messages.length; i++) {
-                    const message = messages[i].split("/");
-                    groupedMessages.push({
-                        content: message[0],
-                        date: message[1],
-                        author: message[2],
-                    });
-                }
-
-                groupedMessages.sort((a, b) => {
-                    return (
-                        new Date(a.date).getTime() - new Date(b.date).getTime()
-                    );
-                });
-
-                return groupedMessages;
-            };
-            setMessages(groupMessages(messages));
-        };
-        fetchMessages();
-    };
-
-    useEffect(() => {
-        if (scrollViewRef.current) {
-            scrollViewRef.current.scrollToEnd({ animated: true });
-        }
-    }, []);
-
-    useEffect(() => {
-        if (broadcast !== "") {
-            // Update messages
-            const fetchMessages = async () => {
-                const messages = await getChannelMessages(
-                    0,
-                    parseInt(chatId),
-                    99,
-                );
-
-                const groupMessages = (messages: string[]) => {
-                    const groupedMessages: MessageData[] = [];
-                    for (let i = 0; i < messages.length; i++) {
-                        const message = messages[i].split("/");
-                        groupedMessages.push({
-                            content: message[0],
-                            date: message[1],
-                            author: message[2],
-                        });
-                    }
-
-                    groupedMessages.sort((a, b) => {
-                        return (
-                            new Date(a.date).getTime() -
-                            new Date(b.date).getTime()
-                        );
-                    });
-
-                    return groupedMessages;
-                };
-                setMessages(groupMessages(messages));
-            };
-            fetchMessages();
-        }
-    }, [broadcast]);
+    }
 
     return (
-        <View className="flex-1">
-            <SafeAreaProvider>
-                <SafeAreaView className="flex-1 pt-2" edges={["top"]}>
-                    <ScrollView
-                        ref={scrollViewRef}
-                        onContentSizeChange={() =>
-                            scrollViewRef.current?.scrollToEnd({
-                                animated: true,
-                            })
-                        }
+        <KeyboardAvoidingView
+            className="flex-1 bg-white dark:bg-slate-900"
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            // The screen starts below the (opaque) header: shift by its real height, not a fixed guess.
+            keyboardVerticalOffset={Platform.OS === "ios" ? headerHeight : 0}
+        >
+            <Stack.Screen options={{ title }} />
+            <ConnectionBanner />
+
+            <FlatList
+                inverted
+                data={items}
+                keyExtractor={(message) => String(message.id)}
+                // With the keyboard open, a long press on a message must open its actions instead of
+                // only closing the keyboard; scrolling the conversation closes it.
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
+                contentContainerClassName="px-3 py-2"
+                onEndReached={() => void loadOlder()}
+                onEndReachedThreshold={0.3}
+                ListFooterComponent={
+                    loadingOlder ? (
+                        <View className="items-center py-3">
+                            <ActivityIndicator accessibilityLabel={t("chats.loadingOlder")} color={colors.tint} />
+                        </View>
+                    ) : undefined
+                }
+                ListEmptyComponent={
+                    <View style={{ transform: [{ scaleY: -1 }] }}>
+                        <EmptyState>{t("chats.noMessages")}</EmptyState>
+                    </View>
+                }
+                renderItem={({ item }) => {
+                    const mine = item.authorId === me?.id;
+                    const canDelete = mine || moderator;
+                    return (
+                        <View className={`my-1 max-w-[80%] ${mine ? "self-end" : "self-start"}`}>
+                            {showAuthors && !mine ? (
+                                <Text className="mb-0.5 ml-2 text-xs font-medium text-slate-500 dark:text-slate-400">
+                                    {users[item.authorId]?.name ?? `#${item.authorId}`}
+                                </Text>
+                            ) : null}
+                            <Pressable
+                                disabled={!canDelete}
+                                onLongPress={() => setSelected(item)}
+                                accessibilityHint={canDelete ? `${t("chats.edit")} / ${t("chats.delete")}` : undefined}
+                                className={`rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-brand-500" : "rounded-bl-md bg-slate-100 dark:bg-slate-800"} ${editing?.id === item.id || selected?.id === item.id ? "opacity-60" : ""}`}
+                            >
+                                {/* On iOS and Android, selectable text takes the long press for the system copy
+                                    menu: keep it only where the long press opens no action bar. */}
+                                <Text
+                                    selectable={Platform.OS === "web" || !canDelete}
+                                    className={mine ? "text-white" : "text-slate-900 dark:text-slate-100"}
+                                >
+                                    {item.content}
+                                </Text>
+                                <View className="mt-1 flex-row items-center justify-end gap-1">
+                                    {item.editedAt ? (
+                                        <Text
+                                            className={`text-[10px] italic ${mine ? "text-blue-100" : "text-slate-400"}`}
+                                        >
+                                            {t("chats.edited")}
+                                        </Text>
+                                    ) : null}
+                                    <Text className={`text-[10px] ${mine ? "text-blue-100" : "text-slate-400"}`}>
+                                        {formatTime(item.createdAt)}
+                                    </Text>
+                                    {mine && Platform.OS === "web" ? (
+                                        <Pressable
+                                            accessibilityLabel={t("chats.edit")}
+                                            onPress={() => startEditing(item)}
+                                            hitSlop={6}
+                                        >
+                                            <Ionicons name="pencil" size={11} color="#dbeafe" />
+                                        </Pressable>
+                                    ) : null}
+                                    {canDelete && Platform.OS === "web" ? (
+                                        <Pressable
+                                            accessibilityLabel={t("chats.delete")}
+                                            onPress={() => setDeleting(item)}
+                                            hitSlop={6}
+                                        >
+                                            <Ionicons name="trash" size={11} color={mine ? "#dbeafe" : colors.muted} />
+                                        </Pressable>
+                                    ) : null}
+                                </View>
+                            </Pressable>
+                        </View>
+                    );
+                }}
+            />
+
+            {selected ? (
+                <View className="flex-row items-center gap-4 border-t border-slate-200 bg-slate-50 px-4 py-2 dark:border-slate-700 dark:bg-slate-800">
+                    {selected.authorId === me?.id ? (
+                        <Pressable
+                            accessibilityRole="button"
+                            testID="chat.action.edit"
+                            accessibilityLabel={t("chats.edit")}
+                            onPress={() => startEditing(selected)}
+                            className="flex-row items-center gap-1"
+                        >
+                            <Ionicons name="pencil" size={16} color={colors.tint} />
+                            <Text className="text-sm text-slate-700 dark:text-slate-200">{t("chats.edit")}</Text>
+                        </Pressable>
+                    ) : null}
+                    <Pressable
+                        accessibilityRole="button"
+                        testID="chat.action.delete"
+                        accessibilityLabel={t("chats.delete")}
+                        onPress={() => {
+                            setDeleting(selected);
+                            setSelected(null);
+                        }}
+                        className="flex-row items-center gap-1"
                     >
-                        {messages.length === 0 ? (
-                            <View className="flex-row p-4 align-middle">
-                                <Text>No messages</Text>
-                            </View>
-                        ) : (
-                            messages.map((message, index) => {
-                                return user?.id.toLocaleString() ===
-                                    message.author ? (
-                                    editingField === "message" &&
-                                    index === editingFieldIndex ? (
-                                        <View
-                                            key={"Message Sended View " + index}
-                                            className="w-full flex-row p-4 align-middle"
-                                        >
-                                            <div
-                                                key={
-                                                    "Message Sended Div " +
-                                                    index
-                                                }
-                                                className="ml-auto w-1/2 flex-row justify-end rounded-lg bg-blue-700 p-4 align-middle"
-                                            >
-                                                <div className="flex w-full flex-row gap-3">
-                                                    <div className="flex-grow">
-                                                        <TextInput
-                                                            value={editInput}
-                                                            onChangeText={(
-                                                                text,
-                                                            ) =>
-                                                                setEditInput(
-                                                                    text,
-                                                                )
-                                                            }
-                                                            onKeyPress={(e) =>
-                                                                e.nativeEvent
-                                                                    .key ===
-                                                                    "Enter" &&
-                                                                modifyMessage({
-                                                                    index,
-                                                                })
-                                                            }
-                                                            className="w-full rounded-md p-2"
-                                                        />
-                                                        <Button
-                                                            title="Send"
-                                                            onPress={() =>
-                                                                modifyMessage({
-                                                                    index,
-                                                                })
-                                                            }
-                                                        />
-                                                    </div>
-                                                    <div className="flex h-full flex-shrink flex-col justify-end gap-2">
-                                                        <div className="flex w-full flex-row justify-end gap-2">
-                                                            <Pressable
-                                                                className="items-center justify-center rounded-full align-middle"
-                                                                onPress={() =>
-                                                                    setEditingField(
-                                                                        null,
-                                                                    )
-                                                                }
-                                                            >
-                                                                {({
-                                                                    pressed,
-                                                                }) => (
-                                                                    <Ionicons
-                                                                        name="ellipsis-vertical"
-                                                                        size={
-                                                                            24
-                                                                        }
-                                                                        color="white"
-                                                                        style={{
-                                                                            opacity:
-                                                                                pressed
-                                                                                    ? 0.5
-                                                                                    : 1,
-                                                                        }}
-                                                                    />
-                                                                )}
-                                                            </Pressable>
-                                                        </div>
-                                                        <div className="justify-end">
-                                                            <Text className="text-right text-xs text-gray-100">
-                                                                {new Date(
-                                                                    message.date,
-                                                                ).toLocaleTimeString(
-                                                                    [],
-                                                                    {
-                                                                        hour: "2-digit",
-                                                                        minute: "2-digit",
-                                                                    },
-                                                                )}
-                                                            </Text>
-                                                            <Ionicons
-                                                                name="checkmark-done"
-                                                                size={16}
-                                                                color="white"
-                                                            />
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </View>
-                                    ) : (
-                                        <View
-                                            key={"Message Sended View " + index}
-                                            className="w-full flex-row p-4 align-middle"
-                                        >
-                                            <div
-                                                key={
-                                                    "Message Sended Div " +
-                                                    index
-                                                }
-                                                className="ml-auto w-1/2 flex-row justify-end rounded-lg bg-blue-700 p-4 align-middle"
-                                            >
-                                                <div className="flex w-full flex-row gap-3">
-                                                    <div className="flex-grow">
-                                                        <Text>
-                                                            {message.content}
-                                                        </Text>
-                                                    </div>
-                                                    <div className="flex h-full flex-shrink flex-col justify-end gap-2">
-                                                        <div className="flex w-full flex-row justify-end gap-2">
-                                                            <Pressable
-                                                                className="items-center justify-center rounded-full align-middle"
-                                                                onPress={() => {
-                                                                    setEditingField(
-                                                                        "message",
-                                                                    );
-                                                                    setEditingFieldIndex(
-                                                                        index,
-                                                                    );
-                                                                    setEditInput(
-                                                                        message.content,
-                                                                    );
-                                                                }}
-                                                            >
-                                                                {({
-                                                                    pressed,
-                                                                }) => (
-                                                                    <Ionicons
-                                                                        name="pencil"
-                                                                        size={
-                                                                            24
-                                                                        }
-                                                                        color="white"
-                                                                        style={{
-                                                                            opacity:
-                                                                                pressed
-                                                                                    ? 0.5
-                                                                                    : 1,
-                                                                        }}
-                                                                    />
-                                                                )}
-                                                            </Pressable>
-                                                        </div>
-                                                        <div className="justify-end">
-                                                            <Text className="text-right text-xs text-gray-100">
-                                                                {new Date(
-                                                                    message.date,
-                                                                ).toLocaleTimeString(
-                                                                    [],
-                                                                    {
-                                                                        hour: "2-digit",
-                                                                        minute: "2-digit",
-                                                                    },
-                                                                )}
-                                                            </Text>
-                                                            <Ionicons
-                                                                name="checkmark-done"
-                                                                size={16}
-                                                                color="white"
-                                                            />
-                                                        </div>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                        </View>
-                                    )
-                                ) : (
-                                    <View
-                                        key={"Message Received View " + index}
-                                        className="w-full flex-row p-4 align-middle"
-                                    >
-                                        <div
-                                            key={
-                                                "Message Received Div " + index
-                                            }
-                                            className="flex w-1/2 flex-row rounded-lg bg-gray-500 p-4 align-middle"
-                                        >
-                                            <div className="flex w-full flex-col gap-3">
-                                                <Text>{message.content}</Text>
-                                                <div className="flex w-full flex-row justify-end gap-2">
-                                                    <Text className="text-right text-xs text-gray-100">
-                                                        {new Date(
-                                                            message.date,
-                                                        ).toLocaleTimeString(
-                                                            [],
-                                                            {
-                                                                hour: "2-digit",
-                                                                minute: "2-digit",
-                                                            },
-                                                        )}
-                                                    </Text>
-                                                    <Ionicons
-                                                        name="checkmark-done"
-                                                        size={16}
-                                                        color="white"
-                                                    />
-                                                </div>
-                                            </div>
-                                        </div>
-                                    </View>
-                                );
-                            })
-                        )}
-                    </ScrollView>
-                </SafeAreaView>
-            </SafeAreaProvider>
-            <div className="flex w-full border-t-2 border-slate-200">
-                <Pressable className="items-center justify-center rounded-full bg-slate-400 align-middle">
-                    {({ pressed }) => (
-                        <Ionicons
-                            name="attach"
-                            size={24}
-                            style={{
-                                opacity: pressed ? 0.5 : 1,
-                            }}
-                        />
-                    )}
-                </Pressable>
+                        <Ionicons name="trash" size={16} color="#dc2626" />
+                        <Text className="text-sm text-red-600 dark:text-red-400">{t("chats.delete")}</Text>
+                    </Pressable>
+                    <View className="flex-1" />
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t("common.cancel")}
+                        onPress={() => setSelected(null)}
+                        hitSlop={8}
+                    >
+                        <Ionicons name="close" size={18} color={colors.muted} />
+                    </Pressable>
+                </View>
+            ) : null}
+
+            <ConfirmDialog
+                visible={deleting !== null}
+                message={t("chats.deleteConfirm")}
+                confirmLabel={t("chats.delete")}
+                cancelLabel={t("common.cancel")}
+                onConfirm={() => void confirmDelete()}
+                onCancel={() => setDeleting(null)}
+            />
+
+            {editing ? (
+                <View className="flex-row items-center border-t border-slate-200 bg-slate-50 px-4 py-2 dark:border-slate-700 dark:bg-slate-800">
+                    <Ionicons name="pencil" size={14} color={colors.tint} />
+                    <Text className="ml-2 flex-1 text-sm text-slate-600 dark:text-slate-300">{t("chats.editing")}</Text>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t("common.cancel")}
+                        onPress={cancelEditing}
+                        hitSlop={8}
+                    >
+                        <Ionicons name="close" size={18} color={colors.muted} />
+                    </Pressable>
+                </View>
+            ) : null}
+
+            {error ? (
+                <Text accessibilityRole="alert" className="px-4 pt-2 text-sm text-red-600 dark:text-red-400">
+                    {error}
+                </Text>
+            ) : null}
+
+            <View className="flex-row items-end gap-2 border-t border-slate-200 p-3 dark:border-slate-700">
                 <TextInput
-                    value={input}
-                    onChangeText={(text) => setInput(text)}
-                    placeholder="Type a message"
-                    className="w-4 flex-1 rounded-md p-2"
-                    onKeyPress={(e) =>
-                        e.nativeEvent.key === "Enter" && sendMessage()
-                    }
+                    ref={inputRef}
+                    value={draft}
+                    onChangeText={setDraft}
+                    onKeyPress={onKeyPress}
+                    placeholder={t("chats.placeholder")}
+                    placeholderTextColor={colors.muted}
+                    testID="chat.input"
+                    // iOS already reads the placeholder: a label equal to it would be read twice.
+                    accessibilityLabel={Platform.OS === "ios" ? undefined : t("chats.placeholder")}
+                    multiline
+                    maxLength={MAX_LENGTH}
+                    className="max-h-32 min-h-11 flex-1 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-base text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"
                 />
-                <Button title="Send" onPress={sendMessage} />
-            </div>
-        </View>
+                <Pressable
+                    accessibilityRole="button"
+                    testID="chat.send"
+                    accessibilityLabel={editing ? t("common.save") : t("chats.send")}
+                    disabled={!draft.trim() || sending}
+                    onPress={() => void submit()}
+                    className={`h-11 w-11 items-center justify-center rounded-full bg-brand-500 ${!draft.trim() || sending ? "opacity-40" : ""}`}
+                >
+                    <Ionicons name={editing ? "checkmark" : "send"} size={20} color="#fff" />
+                </Pressable>
+            </View>
+        </KeyboardAvoidingView>
     );
 }

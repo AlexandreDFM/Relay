@@ -3,5 +3,12 @@
     "trailingComma": "all",
     "tabWidth": 4,
     "useTabs": false,
-    "plugins": ["prettier-plugin-tailwindcss"]
+    "printWidth": 120,
+    "plugins": ["prettier-plugin-tailwindcss"],
+    "overrides": [
+        {
+            "files": ["*.json", "*.yml", "*.yaml"],
+            "options": { "tabWidth": 2 }
+        }
+    ]
 }
