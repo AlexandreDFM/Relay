@@ -188,7 +188,7 @@ should reload its lists.
 | Chats inside or outside servers | Server `text` channels and `dm` channels |
 | Per-chat message ids, whole history loaded | Global message ids, pagination with `before` |
 | Permanent invites per server and per chat | Server invites with optional expiry and use limit |
-| — | `message.delete`, `dm.open`, `user.created`, account and session management, rate limiting |
+| — | `message.delete`, `dm.open`, `user.created`, rate limiting |
 
 On first start, the server imports the v1 JSON files found in `RELAY_DATA_DIR` (or the demo seed)
 into the database: user ids are kept and passwords are hashed.
