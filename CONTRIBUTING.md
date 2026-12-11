@@ -6,10 +6,16 @@ Follow the "Local development" section of the [README](README.md) to build the s
 
 ## Workflow
 
-1. Create a branch from `main`: `feat/…`, `fix/…`, `docs/…` or `chore/…`.
+Changes flow from a working branch to `dev`, then from `dev` to `main`:
+
+- `main` holds released code only; it changes through a pull request from `dev`.
+- `dev` is the integration branch; every working branch starts from it and goes back to it.
+
+1. Create a branch from `dev`: `feat/…`, `fix/…`, `docs/…` or `chore/…`.
 2. Keep each commit focused, and write its message in the [Conventional Commits](https://www.conventionalcommits.org/) style, with the part in parentheses: `feat(frontend): …`, `fix(backend): …`, `docs: …`.
-3. Open a pull request against `main`. CI must pass before merging.
-4. List user-facing changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
+3. Open a pull request against `dev`. CI must pass before merging.
+4. To release, open a pull request from `dev` to `main`.
+5. List user-facing changes under `[Unreleased]` in [CHANGELOG.md](CHANGELOG.md).
 
 ## Checks to run before a pull request
 
