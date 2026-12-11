@@ -48,6 +48,8 @@ export interface Message {
     content: string;
     createdAt: string;
     editedAt: string | null;
+    /** Id chosen by the sender (see message.send), when it gave one. */
+    clientId?: string;
 }
 
 export interface Invite {
@@ -88,7 +90,10 @@ export interface Commands {
         payload: { channelId: number; before?: number; limit?: number };
         data: { messages: Message[]; hasMore: boolean };
     };
-    "message.send": { payload: { channelId: number; content: string }; data: { message: Message } };
+    "message.send": {
+        payload: { channelId: number; content: string; clientId?: string };
+        data: { message: Message };
+    };
     "message.edit": { payload: { messageId: number; content: string }; data: { message: Message } };
     "message.delete": { payload: { messageId: number }; data: Empty };
 }

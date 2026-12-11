@@ -64,6 +64,8 @@ const en = {
         loadingOlder: "Loading older messages…",
         unknownChat: "This conversation does not exist or you left it",
         sendFailed: "Message not sent",
+        sending: "Sending…",
+        retry: "Retry",
     },
     profile: {
         online: "Online",
@@ -95,7 +97,8 @@ const en = {
         intro: "Relay lets you chat in real time in private conversations and server channels.",
         chats: "Open the Chats tab to see your conversations; scroll up to load older messages. Long-press one of your messages (or use the icons on the web) to edit or delete it.",
         presence: "The Home tab shows who is online right now. Tap someone to start a private conversation.",
-        offline: "If the connection drops, Relay reconnects on its own and refreshes your conversations.",
+        offline:
+            "If the connection drops, Relay reconnects on its own and refreshes your conversations. Messages written meanwhile are sent as soon as it is back.",
     },
     notFound: {
         title: "This screen does not exist",
@@ -166,6 +169,8 @@ const fr: Dictionary = {
         loadingOlder: "Chargement des messages précédents…",
         unknownChat: "Cette conversation n'existe pas ou vous l'avez quittée",
         sendFailed: "Message non envoyé",
+        sending: "Envoi…",
+        retry: "Réessayer",
     },
     profile: {
         online: "En ligne",
@@ -197,7 +202,8 @@ const fr: Dictionary = {
         intro: "Relay permet de discuter en temps réel, en privé ou dans les salons d'un serveur.",
         chats: "Ouvrez l'onglet Discussions pour voir vos conversations ; remontez pour charger les messages précédents. Appuyez longuement sur un de vos messages (ou utilisez les icônes sur le web) pour le modifier ou le supprimer.",
         presence: "L'onglet Accueil indique qui est en ligne. Touchez une personne pour lui écrire en privé.",
-        offline: "Si la connexion tombe, Relay se reconnecte tout seul et met à jour vos conversations.",
+        offline:
+            "Si la connexion tombe, Relay se reconnecte tout seul et met à jour vos conversations. Les messages écrits entre-temps partent dès son retour.",
     },
     notFound: {
         title: "Cet écran n'existe pas",
