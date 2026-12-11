@@ -1,32 +1,42 @@
-name: relay-dev
+name: relay
 
 services:
-  # Expo Frontend
+  backend:
+    build:
+      context: ./backend
+    environment:
+      RELAY_LOG_LEVEL: info
+      # Comma-separated list; leave empty to accept every origin.
+      RELAY_ALLOWED_ORIGINS: ${RELAY_ALLOWED_ORIGINS:-}
+      # The web app reaches the server through the nginx proxy of the frontend,
+      # which sets X-Forwarded-For: rate limits then apply to the real client address.
+      RELAY_TRUST_PROXY: "1"
+    ports:
+      # Direct access for the mobile apps in development. Bound to this machine
+      # only, so that nobody can bypass the proxy and forge X-Forwarded-For.
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - relay-data:/data
+    restart: unless-stopped
+    networks:
+      - relay
+
   frontend:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
-    container_name: relay-frontend
+      args:
+        EXPO_PUBLIC_WS_URL: ${EXPO_PUBLIC_WS_URL:-/ws}
     ports:
-      - '3000:8081'
-    volumes:
-      - .:/frontend
-      - .:/frontend/node_modules
-  # C++ Backend
-  backend:
-    container_name: relay-backend
-    build:
-      context: ./backend
-      dockerfile: Dockerfile
-    stdin_open: true
-    tty: true
-    volumes:
-      - .:/backend
-    ports:
-      - '8080:8080'
+      - "3000:80"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
     networks:
-      - relay-network
+      - relay
+
+volumes:
+  relay-data:
 
 networks:
-  relay-network:
-    driver: bridge
+  relay:

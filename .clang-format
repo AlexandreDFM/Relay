@@ -1,0 +1,9 @@
+---
+BasedOnStyle: WebKit
+ColumnLimit: 120
+IndentWidth: 4
+PointerAlignment: Left
+SortIncludes: CaseSensitive
+IncludeBlocks: Regroup
+AllowShortFunctionsOnASingleLine: Inline
+...

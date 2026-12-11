@@ -1,0 +1,29 @@
+# The session survives an app restart; logging out also survives one.
+appId: dev.relay.app
+---
+- stopApp
+- launchApp:
+    arguments:
+      AppleLanguages: "(en)"
+      AppleLocale: en_US
+- extendedWaitUntil:
+    visible: "(?i)online · .*"
+    timeout: 20000
+- tapOn:
+    id: tab.settings
+- tapOn: Log out
+- assertVisible: "Do you want to log out?"
+- tapOn:
+    id: confirm-dialog.confirm
+- extendedWaitUntil:
+    visible: "Real-time messaging"
+    timeout: 10000
+- stopApp
+- launchApp:
+    arguments:
+      AppleLanguages: "(en)"
+      AppleLocale: en_US
+- extendedWaitUntil:
+    visible: "Real-time messaging"
+    timeout: 20000
+- takeScreenshot: screenshots/07-logged-out

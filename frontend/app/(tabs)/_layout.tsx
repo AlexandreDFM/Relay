@@ -1,153 +1,93 @@
-import React, { useEffect } from "react";
-import { Text } from "react-native";
-import { Image } from "react-native";
-import Colors from "@/constants/Colors";
-import { Pressable } from "react-native";
-import { Link, Tabs } from "expo-router";
-import FontAwesome from "@expo/vector-icons/FontAwesome";
-import { useWebSocket } from "@/context/WebsocketProvider";
-import { useColorScheme } from "@/components/useColorScheme";
-import relayIcon from "@/assets/images/logos/relay-icon.svg";
-import { useClientOnlyValue } from "@/components/useClientOnlyValue";
+import Ionicons from "@expo/vector-icons/Ionicons";
+import { Link } from "expo-router";
+import { Tabs } from "expo-router/js-tabs";
+import type { ComponentProps } from "react";
+import { Pressable, View, type ColorValue } from "react-native";
 
-// You can explore the built-in icon families and icons on the web at https://icons.expo.fyi/
-function TabBarIcon(props: {
-    name: React.ComponentProps<typeof FontAwesome>["name"];
-    color: string;
-}) {
-    return <FontAwesome size={28} style={{ marginBottom: -3 }} {...props} />;
+import { useColors } from "@/components/theme";
+import { Badge } from "@/components/ui";
+import { useT } from "@/lib/i18n";
+import { useRelay } from "@/store/relay";
+
+type IconName = ComponentProps<typeof Ionicons>["name"];
+
+function tabIcon(name: IconName) {
+    return function TabIcon({ color, size }: { color: ColorValue; size: number }) {
+        return <Ionicons name={name} color={typeof color === "string" ? color : undefined} size={size} />;
+    };
 }
 
-export default function TabLayout() {
-    const colorScheme = useColorScheme();
-    const { broadcast } = useWebSocket();
-    const { isConnected } = useWebSocket();
-    const [notifications, setNotifications] = React.useState(0);
+function HeaderActions() {
+    const t = useT();
+    const colors = useColors();
+    const notifications = useRelay((state) => state.notifications.length);
 
-    useEffect(() => {
-        if (broadcast != "") {
-            const interval = setInterval(() => {
-                setNotifications(notifications + 1);
-            }, 1000);
-            return () => clearInterval(interval);
-        }
-    }, [broadcast]);
+    return (
+        <View className="mr-2 flex-row items-center">
+            <Link href="/notifications" asChild>
+                <Pressable
+                    accessibilityLabel={t("notifications.title")}
+                    hitSlop={8}
+                    className="flex-row items-center p-2"
+                >
+                    <Ionicons name="notifications-outline" size={22} color={colors.text} />
+                    {notifications > 0 ? (
+                        <View className="absolute right-0 top-0">
+                            <Badge count={notifications} />
+                        </View>
+                    ) : null}
+                </Pressable>
+            </Link>
+            <Link href="/help" asChild>
+                <Pressable accessibilityLabel={t("help.title")} hitSlop={8} className="p-2">
+                    <Ionicons name="help-circle-outline" size={24} color={colors.text} />
+                </Pressable>
+            </Link>
+        </View>
+    );
+}
+
+export default function TabsLayout() {
+    const t = useT();
+    const colors = useColors();
+    const unread = useRelay((state) => Object.values(state.unread).reduce((sum, count) => sum + count, 0));
 
     return (
         <Tabs
             screenOptions={{
-                tabBarActiveTintColor: Colors[colorScheme ?? "dark"].tint,
-                // Disable the static render of the header on web
-                // to prevent a hydration error in React Navigation v6.
-                headerShown: useClientOnlyValue(false, true),
+                tabBarActiveTintColor: colors.tint,
+                tabBarInactiveTintColor: colors.muted,
+                headerRight: () => <HeaderActions />,
             }}
         >
             <Tabs.Screen
                 name="index"
-                options={{
-                    title: "Home",
-                    tabBarIcon: ({ color }) => (
-                        <TabBarIcon name="home" color={color} />
-                    ),
-                    headerLeft: () => (
-                        <div className="p-4">
-                            <Image
-                                source={relayIcon}
-                                style={{
-                                    width: 40,
-                                    height: 40,
-                                }}
-                            />
-                        </div>
-                    ),
-                    headerRight: () => (
-                        <div className="flex flex-row">
-                            <Link href="/notifications-modal" asChild>
-                                <Pressable>
-                                    {({ pressed }) => (
-                                        <FontAwesome
-                                            name="bell"
-                                            size={25}
-                                            color={
-                                                Colors[colorScheme ?? "light"]
-                                                    .text
-                                            }
-                                            style={{
-                                                marginRight: 15,
-                                                opacity: pressed ? 0.5 : 1,
-                                            }}
-                                        />
-                                    )}
-                                </Pressable>
-                            </Link>
-                            <Link href="/help-modal" asChild>
-                                <Pressable>
-                                    {({ pressed }) => (
-                                        <FontAwesome
-                                            name="question"
-                                            size={25}
-                                            color={
-                                                Colors[colorScheme ?? "light"]
-                                                    .text
-                                            }
-                                            style={{
-                                                marginRight: 15,
-                                                opacity: pressed ? 0.5 : 1,
-                                            }}
-                                        />
-                                    )}
-                                </Pressable>
-                            </Link>
-                        </div>
-                    ),
-                }}
+                options={{ title: t("tabs.home"), tabBarIcon: tabIcon("home-outline"), tabBarButtonTestID: "tab.home" }}
             />
             <Tabs.Screen
                 name="chats"
                 options={{
-                    title: "Chat",
+                    title: t("tabs.chats"),
+                    tabBarButtonTestID: "tab.chats",
                     headerShown: false,
-                    tabBarIcon: ({ color }) => (
-                        <>
-                            <TabBarIcon name="comment" color={color} />
-                            <div
-                                className={`absolute bottom-0 right-0 h-3 w-3 rounded-full ${notifications > 0 ? "border-2 border-black bg-red-500" : ""}`}
-                            />
-                        </>
-                    ),
+                    tabBarIcon: tabIcon("chatbubbles-outline"),
+                    tabBarBadge: unread > 0 ? (unread > 99 ? "99+" : unread) : undefined,
                 }}
             />
             <Tabs.Screen
                 name="profile"
                 options={{
-                    title: "Profile",
-                    headerShown: false,
-                    tabBarIcon: ({ color }) => (
-                        <>
-                            <TabBarIcon name="user" color={color} />
-                            <div
-                                className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-black ${isConnected ? "bg-green-500" : "bg-red-500"}`}
-                            />
-                        </>
-                    ),
+                    title: t("tabs.profile"),
+                    tabBarIcon: tabIcon("person-outline"),
+                    tabBarButtonTestID: "tab.profile",
                 }}
             />
             <Tabs.Screen
                 name="settings"
                 options={{
-                    title: "Settings",
-                    tabBarIcon: ({ color }) => (
-                        <TabBarIcon name="cogs" color={color} />
-                    ),
-                    header: () => (
-                        <div className="w-full flex-row border-b-4 border-slate-500 bg-transparent p-4">
-                            <div className="flex flex-row justify-center gap-4">
-                                <Text className="text-xl font-bold">
-                                    Settings
-                                </Text>
-                            </div>
-                        </div>
-                    ),
+                    title: t("tabs.settings"),
+                    tabBarIcon: tabIcon("settings-outline"),
+                    tabBarButtonTestID: "tab.settings",
                 }}
             />
         </Tabs>

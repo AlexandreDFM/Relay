@@ -1,0 +1,9 @@
+# Relay on iOS and Android: run with e2e/run.sh, which starts a server on the
+# demo seed and Bill (e2e/bill.mjs) on the other side of the conversation.
+appId: dev.relay.app
+name: Relay mobile end-to-end
+---
+- runFlow: flows/login.yaml
+- runFlow: flows/chat.yaml
+- runFlow: flows/direct-message.yaml
+- runFlow: flows/session.yaml

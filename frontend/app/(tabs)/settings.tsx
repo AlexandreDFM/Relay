@@ -1,315 +1,117 @@
-import {
-    View,
-    Modal,
-    TextInput,
-    Appearance,
-    useColorScheme,
-} from "react-native";
 import { useState } from "react";
-import { Text } from "@/components/Themed";
-import { Ionicons } from "@expo/vector-icons";
-import { TouchableOpacity } from "react-native";
-import { useAuth } from "@/context/AuthProvider";
+import { Pressable, ScrollView, Text, View } from "react-native";
 
-const initialUser = {
-    username: "HyunChul Joe",
-    password: "MyPasswordIsReallyStrong",
-    email: "joh@kmu.ac.kr",
-};
+import { ConnectionBanner } from "@/components/ConnectionBanner";
+import { Button, ConfirmDialog, SectionTitle } from "@/components/ui";
+import { languages, useT, type Language } from "@/lib/i18n";
+import { usePreferences, type ThemePreference } from "@/store/preferences";
+import { useRelay } from "@/store/relay";
 
-type UserField = "username" | "password" | "email";
+interface Option<T> {
+    value: T;
+    label: string;
+}
+
+function Segmented<T extends string>({
+    options,
+    value,
+    onChange,
+}: {
+    options: Option<T>[];
+    value: T;
+    onChange: (value: T) => void;
+}) {
+    return (
+        <View accessibilityRole="radiogroup" className="mx-4 flex-row rounded-xl bg-slate-100 p-1 dark:bg-slate-800">
+            {options.map((option) => {
+                const selected = option.value === value;
+                return (
+                    <Pressable
+                        key={option.value}
+                        accessibilityRole="radio"
+                        accessibilityState={{ selected }}
+                        onPress={() => onChange(option.value)}
+                        className={`flex-1 items-center rounded-lg py-2 ${selected ? "bg-white shadow-sm dark:bg-slate-600" : ""}`}
+                    >
+                        <Text
+                            className={`text-sm ${selected ? "font-semibold text-slate-900 dark:text-white" : "text-slate-500 dark:text-slate-300"}`}
+                        >
+                            {option.label}
+                        </Text>
+                    </Pressable>
+                );
+            })}
+        </View>
+    );
+}
+
+const languageNames: Record<Language, string> = { fr: "Français", en: "English" };
 
 export default function SettingsScreen() {
-    const colorScheme = useColorScheme();
+    const t = useT();
+    const theme = usePreferences((state) => state.theme);
+    const language = usePreferences((state) => state.language);
+    const setTheme = usePreferences((state) => state.setTheme);
+    const setLanguage = usePreferences((state) => state.setLanguage);
+    const user = useRelay((state) => state.user);
+    const serverUrl = useRelay((state) => state.serverUrl);
+    const connection = useRelay((state) => state.connection);
+    const logout = useRelay((state) => state.logout);
+    const [confirmLogout, setConfirmLogout] = useState(false);
 
-    const { clearUser } = useAuth();
-    const [newData, setNewData] = useState("");
-    const [user, setUser] = useState(initialUser);
-    const [showPassword, setShowPassword] = useState(false);
-    const [editingField, setEditingField] = useState<UserField | null>(null);
-    const [modalVisibleDelete, setModalVisibleDelete] = useState(false);
-    const [modalVisibleDisconnection, setModalVisibleDisconnection] =
-        useState(false);
-
-    const handleDisconnectionAccount = () => {
-        console.log("Disconnection account");
-        setModalVisibleDisconnection(true);
-    };
-
-    const confirmDisconnectionAccount = () => {
-        console.log("Account disconnection");
-        clearUser();
-        setModalVisibleDisconnection(false);
-    };
-
-    const handleDeleteAccount = () => {
-        console.log("Delete account");
-        setModalVisibleDelete(true);
-    };
-
-    const confirmDeleteAccount = () => {
-        console.log("Account deleted");
-        setModalVisibleDelete(false);
-    };
-
-    const handleChangeData = (field: UserField) => {
-        setUser({ ...user, [field]: newData });
-        setEditingField(null);
-        setNewData("");
-    };
+    const themes: Option<ThemePreference>[] = [
+        { value: "system", label: t("settings.themeSystem") },
+        { value: "light", label: t("settings.themeLight") },
+        { value: "dark", label: t("settings.themeDark") },
+    ];
 
     return (
-        <View className="flex-1">
-            <View className="flex h-20 flex-row items-center border-b-2 border-slate-500 p-4">
-                <div className="flex flex-grow flex-row items-center gap-5">
-                    <Ionicons name="color-palette" size={24} color="black" />
-                    <Text className="mr-3 text-base">
-                        Color Scheme: {colorScheme}
-                    </Text>
-                </div>
-                <div className="flex-shrink">
-                    <TouchableOpacity
-                        className="ml-3 rounded-lg bg-blue-500 p-2"
-                        onPress={() =>
-                            colorScheme === "dark"
-                                ? Appearance.setColorScheme("light")
-                                : Appearance.setColorScheme("dark")
-                        }
-                    >
-                        <Text lightColor="white" className="font-bold">
-                            {colorScheme === "dark"
-                                ? "Light Mode"
-                                : "Dark Mode"}
-                        </Text>
-                    </TouchableOpacity>
-                </div>
-            </View>
-            <View className="flex h-20 flex-row border-y-2 border-slate-500 p-4">
-                <div className="flex flex-grow flex-row items-center gap-5">
-                    <Ionicons name="language" size={24} color="black" />
-                    <Text className="mr-3 text-base">Language: English</Text>
-                </div>
-                <div className="flex-shrink">
-                    <TouchableOpacity
-                        className="ml-3 rounded-lg bg-blue-500 p-2"
-                        onPress={() => alert("Change language")}
-                    >
-                        <Text lightColor="white" className="font-bold">
-                            Change Language
-                        </Text>
-                    </TouchableOpacity>
-                </div>
-            </View>
-            <View className="flex h-20 flex-row border-y-2 border-slate-500 p-4">
-                <div className="flex flex-grow flex-row items-center gap-5">
-                    <Ionicons name="person" size={24} color="black" />
-                    <Text className="mr-3 text-base">
-                        Username: {user.username}
-                    </Text>
-                </div>
-                <TouchableOpacity
-                    className="ml-3 rounded-lg bg-blue-500 p-2"
-                    onPress={() => setEditingField("username")}
-                >
-                    <Text lightColor="white" className="font-bold">
-                        Change
-                    </Text>
-                </TouchableOpacity>
-            </View>
-            {editingField === "username" && (
-                <View className="flex h-20 flex-row border-y-2 border-slate-500 p-4">
-                    <div className="flex flex-grow flex-row items-center gap-5">
-                        <TextInput
-                            className="h-10 w-3/5 border-2 border-gray-500 px-3"
-                            value={newData}
-                            onChangeText={setNewData}
-                            placeholder="Enter new username"
-                        />
-                    </div>
-                    <div className="flex-shrink">
-                        <TouchableOpacity
-                            className="ml-3 rounded-lg bg-blue-500 p-2"
-                            onPress={() => handleChangeData("username")}
-                        >
-                            <Text lightColor="white" className="font-bold">
-                                Save
-                            </Text>
-                        </TouchableOpacity>
-                    </div>
-                </View>
-            )}
-            <View className="flex h-20 flex-row border-y-2 border-slate-500 p-4">
-                <div className="flex flex-grow flex-row items-center gap-5">
-                    <Ionicons name="mail" size={24} color="black" />
-                    <div>
-                        <Text className="text-base">Email: {user.email}</Text>
-                    </div>
-                </div>
-                <div className="flex-shrink">
-                    <TouchableOpacity
-                        className="ml-3 rounded-lg bg-blue-500 p-2"
-                        onPress={() => setEditingField("email")}
-                    >
-                        <Text lightColor="white" className="font-bold">
-                            Change
-                        </Text>
-                    </TouchableOpacity>
-                </div>
-            </View>
-            {editingField === "email" && (
-                <View className="flex h-20 flex-row border-y-2 border-slate-500 p-4">
-                    <div className="flex flex-grow flex-row items-center gap-5">
-                        <TextInput
-                            className="mr-3 h-10 w-3/5 border-2 border-gray-500 px-3"
-                            value={newData}
-                            onChangeText={setNewData}
-                            placeholder="Enter new email"
-                        />
-                    </div>
-                    <TouchableOpacity
-                        className="mr-auto rounded-lg bg-blue-500 p-2"
-                        onPress={() => handleChangeData("email")}
-                    >
-                        <Text lightColor="white" className="font-bold">
-                            Save
-                        </Text>
-                    </TouchableOpacity>
-                </View>
-            )}
-            <View className="flex h-20 flex-row border-y-2 border-b-4 border-slate-500 p-4">
-                <div className="flex flex-grow flex-row items-center gap-5">
-                    <Ionicons name="lock-closed" size={24} color="black" />
-                    <Text className="mr-3 text-base">
-                        Password: {showPassword ? user.password : "********"}
-                    </Text>
-                </div>
-                <div className="flex flex-shrink flex-row">
-                    <TouchableOpacity
-                        className="ml-3 rounded-lg bg-blue-500 p-2"
-                        onPress={() => setShowPassword(!showPassword)}
-                    >
-                        <Text lightColor="white" className="font-bold">
-                            {showPassword ? "Hide" : "Show"}
-                        </Text>
-                    </TouchableOpacity>
-                    <TouchableOpacity
-                        className="ml-3 rounded-lg bg-blue-500 p-2"
-                        onPress={() => setEditingField("password")}
-                    >
-                        <Text lightColor="white" className="font-bold">
-                            Change
-                        </Text>
-                    </TouchableOpacity>
-                </div>
-            </View>
-            {editingField === "password" && (
-                <View className="flex h-20 flex-row border-b-4 border-slate-500 p-4">
-                    <div className="flex flex-grow flex-row items-center gap-5">
-                        <TextInput
-                            className="h-10 w-3/5 border-2 border-gray-500 px-3"
-                            value={newData}
-                            onChangeText={setNewData}
-                            placeholder="Enter new password"
-                        />
-                    </div>
-                    <div className="flex-shrink">
-                        <TouchableOpacity
-                            className="ml-3 rounded-lg bg-blue-500 p-2"
-                            onPress={() => handleChangeData("password")}
-                        >
-                            <Text lightColor="white" className="font-bold">
-                                Save
-                            </Text>
-                        </TouchableOpacity>
-                    </div>
-                </View>
-            )}
-            <div className="mb-20 mt-auto flex flex-col gap-3 p-4">
-                <TouchableOpacity
-                    className="border-4 border-slate-500 bg-pink-700 p-4"
-                    onPress={handleDisconnectionAccount}
-                >
-                    <Text lightColor="white" className="text-center font-bold">
-                        Disconnection Account
-                    </Text>
-                </TouchableOpacity>
-                <TouchableOpacity
-                    className="border-4 border-slate-500 bg-red-500 p-4"
-                    onPress={handleDeleteAccount}
-                >
-                    <Text lightColor="white" className="text-center font-bold">
-                        Delete Account
-                    </Text>
-                </TouchableOpacity>
-            </div>
+        <View className="flex-1 bg-white dark:bg-slate-900">
+            <ConnectionBanner />
+            <ScrollView contentContainerClassName="pb-10">
+                <SectionTitle>{t("settings.appearance")}</SectionTitle>
+                <Segmented options={themes} value={theme} onChange={setTheme} />
 
-            <Modal
-                animationType="fade"
-                transparent
-                visible={modalVisibleDisconnection}
-                onRequestClose={() => setModalVisibleDisconnection(false)}
-            >
-                <View className="flex-1 items-center justify-center align-middle backdrop-blur">
-                    <View className="m-5 items-center rounded-3xl bg-white p-9 shadow-black">
-                        <Text className="mb-4 text-center">
-                            Are you sure you want to disconnection your account?
-                        </Text>
-                        <View className="w-full flex-row justify-between">
-                            <TouchableOpacity
-                                className="ml-3 rounded-lg bg-gray-500 p-2"
-                                onPress={() =>
-                                    setModalVisibleDisconnection(false)
-                                }
-                            >
-                                <Text lightColor="white" className="font-bold">
-                                    Cancel
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                className="ml-3 rounded-lg bg-red-500 p-2"
-                                onPress={confirmDisconnectionAccount}
-                            >
-                                <Text lightColor="white" className="font-bold">
-                                    Disconnection
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
-                </View>
-            </Modal>
+                <SectionTitle>{t("settings.language")}</SectionTitle>
+                <Segmented
+                    options={languages.map((value) => ({ value, label: languageNames[value] }))}
+                    value={language}
+                    onChange={setLanguage}
+                />
 
-            <Modal
-                animationType="fade"
-                transparent={true}
-                visible={modalVisibleDelete}
-                onRequestClose={() => setModalVisibleDelete(false)}
-            >
-                <View className="flex-1 items-center justify-center align-middle backdrop-blur">
-                    <View className="m-5 items-center rounded-3xl bg-white p-9 shadow-black">
-                        <Text className="mb-4 text-center">
-                            Are you sure you want to delete your account?
-                        </Text>
-                        <View className="w-full flex-row justify-between">
-                            <TouchableOpacity
-                                className="ml-3 rounded-lg bg-gray-500 p-2"
-                                onPress={() => setModalVisibleDelete(false)}
-                            >
-                                <Text lightColor="white" className="font-bold">
-                                    Cancel
-                                </Text>
-                            </TouchableOpacity>
-                            <TouchableOpacity
-                                className="ml-3 rounded-lg bg-red-500 p-2"
-                                onPress={confirmDeleteAccount}
-                            >
-                                <Text lightColor="white" className="font-bold">
-                                    Delete
-                                </Text>
-                            </TouchableOpacity>
-                        </View>
-                    </View>
+                <SectionTitle>{t("settings.server")}</SectionTitle>
+                <View className="mx-4 rounded-xl bg-slate-100 p-4 dark:bg-slate-800">
+                    <Text selectable className="text-slate-900 dark:text-slate-100">
+                        {serverUrl}
+                    </Text>
+                    <Text className="mt-1 text-sm text-slate-500 dark:text-slate-400">
+                        {t("settings.status")} : {connection}
+                    </Text>
                 </View>
-            </Modal>
+
+                <SectionTitle>{t("settings.account")}</SectionTitle>
+                <Text className="mx-4 mb-4 text-slate-700 dark:text-slate-300">
+                    {t("settings.signedInAs", { name: user?.name ?? "" })}
+                </Text>
+                <Button
+                    className="mx-4"
+                    variant="danger"
+                    title={t("settings.logout")}
+                    onPress={() => setConfirmLogout(true)}
+                />
+            </ScrollView>
+
+            <ConfirmDialog
+                visible={confirmLogout}
+                message={t("settings.logoutConfirm")}
+                confirmLabel={t("settings.logout")}
+                cancelLabel={t("common.cancel")}
+                onCancel={() => setConfirmLogout(false)}
+                onConfirm={() => {
+                    setConfirmLogout(false);
+                    void logout();
+                }}
+            />
         </View>
     );
 }

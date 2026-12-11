@@ -1,0 +1,45 @@
+# Fresh install: log in as Bob and see Bill online.
+appId: dev.relay.app
+---
+- launchApp:
+    clearState: true
+    clearKeychain: true
+    arguments:
+      AppleLanguages: "(en)"
+      AppleLocale: en_US
+- extendedWaitUntil:
+    visible: "Real-time messaging"
+    timeout: 30000
+- takeScreenshot: screenshots/01-login
+# The iOS simulator sometimes drops text typed before its keyboard is ready:
+# retry until both fields are filled, which enables the button.
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn:
+          id: auth.username
+      - eraseText: 10
+      - inputText: Bob
+      - tapOn:
+          id: auth.password
+      - waitForAnimationToEnd
+      - eraseText: 10
+      - inputText: pass
+      - assertVisible:
+          id: auth.submit
+          enabled: true
+- tapOn:
+    id: auth.submit
+# iOS offers to save the password after the first login; the sheet hides the app.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          text: Not Now
+          optional: true
+- extendedWaitUntil:
+    visible: "(?i)online · 1"
+    timeout: 10000
+- assertVisible: ".*Bill.*"
+- takeScreenshot: screenshots/02-home
