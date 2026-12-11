@@ -122,6 +122,12 @@ describe("applyEvent", () => {
         expect(created.patch.users?.[5].name).toBe("Neo");
     });
 
+    it("forgets a deleted user and reloads the lists", () => {
+        const { patch, refresh } = applyEvent(state(), { event: "user.deleted", data: { userId: 1 } });
+        expect(patch.users?.[1]).toBeUndefined();
+        expect(refresh).toBe(true);
+    });
+
     it("adds created servers and channels", () => {
         const newServer = { ...server, id: 4 };
         const newChannel = { ...channel, id: 11, serverId: 4 };

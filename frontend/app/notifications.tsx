@@ -24,7 +24,7 @@ export default function NotificationsScreen() {
                 keyExtractor={(notification) => notification.id}
                 ListEmptyComponent={<EmptyState>{t("notifications.empty")}</EmptyState>}
                 renderItem={({ item }) => {
-                    const author = users[item.authorId]?.name ?? `#${item.authorId}`;
+                    const author = users[item.authorId]?.name ?? t("common.deletedUser");
                     const channel = channels[item.channelId];
                     return (
                         <Pressable
