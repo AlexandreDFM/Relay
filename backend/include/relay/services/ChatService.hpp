@@ -46,6 +46,14 @@ struct DeletedMessage {
     std::vector<Id> recipients;
 };
 
+/// A member who left, was removed, or got a new role.
+struct MemberChange {
+    Id serverId = 0;
+    Id userId = 0;
+    Role role = Role::Member; ///< the new role (setRole)
+    std::vector<Id> recipients; ///< the members before the change, the changed one included
+};
+
 struct DeletedServer {
     Id serverId = 0;
     std::vector<Id> formerMembers;
@@ -69,6 +77,13 @@ public:
     Invite createInvite(
         Id userId, Id serverId, std::optional<std::int64_t> expiresInSeconds, std::optional<std::int64_t> maxUses);
     InviteAccepted acceptInvite(Id userId, std::string_view code);
+
+    /// Any member but the owner, who deletes the server instead.
+    MemberChange leaveServer(Id userId, Id serverId);
+    /// The owner removes anyone else; an admin removes plain members only.
+    MemberChange removeMember(Id userId, Id serverId, Id memberId);
+    /// Owner only: makes another member an admin or a plain member.
+    MemberChange setRole(Id userId, Id serverId, Id memberId, Role role);
 
     /// Owner or admin.
     Channel createChannel(Id userId, Id serverId, const std::string& name);
@@ -97,6 +112,8 @@ private:
     Channel readableChannel(Id userId, Id channelId);
     Message loadMessage(Id messageId);
     std::string uniqueInviteCode();
+    /// Removes a member from a server and its channels.
+    void dropMember(Id serverId, Id memberId);
 
     db::Database& _db;
 };

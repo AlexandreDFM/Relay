@@ -253,6 +253,77 @@ DeletedServer ChatService::deleteServer(Id userId, Id serverId)
     return deleted;
 }
 
+// ---- Members ----
+
+void ChatService::dropMember(Id serverId, Id memberId)
+{
+    _db.transaction([&] {
+        auto remove = _db.prepare("DELETE FROM server_members WHERE server_id = ?1 AND user_id = ?2");
+        remove.bind(1, serverId).bind(2, memberId);
+        remove.run();
+        auto reads = _db.prepare("DELETE FROM channel_members WHERE user_id = ?2 AND channel_id IN (SELECT id FROM "
+                                 "channels WHERE server_id = ?1)");
+        reads.bind(1, serverId).bind(2, memberId);
+        reads.run();
+    });
+}
+
+MemberChange ChatService::leaveServer(Id userId, Id serverId)
+{
+    auto lock = _db.lock();
+    auto role = roleIn(serverId, userId);
+    if (!role)
+        throw serverNotFound();
+    if (role == Role::Owner)
+        throw Error(ErrorCode::BadRequest, "the owner cannot leave the server: delete it instead");
+
+    MemberChange change { serverId, userId, *role, memberIds(loadMembers(serverId)) };
+    dropMember(serverId, userId);
+    return change;
+}
+
+MemberChange ChatService::removeMember(Id userId, Id serverId, Id memberId)
+{
+    auto lock = _db.lock();
+    auto role = roleIn(serverId, userId);
+    if (!role)
+        throw serverNotFound();
+    if (memberId == userId)
+        throw Error(ErrorCode::BadRequest, "use server.leave to leave a server");
+    auto target = roleIn(serverId, memberId);
+    if (!target)
+        throw Error(ErrorCode::NotFound, "member not found");
+    const bool allowed = role == Role::Owner || (role == Role::Admin && target == Role::Member);
+    if (!allowed)
+        throw Error(ErrorCode::Forbidden, "only the owner, or an admin for plain members, can remove a member");
+
+    MemberChange change { serverId, memberId, *target, memberIds(loadMembers(serverId)) };
+    dropMember(serverId, memberId);
+    return change;
+}
+
+MemberChange ChatService::setRole(Id userId, Id serverId, Id memberId, Role role)
+{
+    auto lock = _db.lock();
+    auto own = roleIn(serverId, userId);
+    if (!own)
+        throw serverNotFound();
+    if (own != Role::Owner)
+        throw Error(ErrorCode::Forbidden, "only the server owner can change roles");
+    if (role == Role::Owner)
+        throw Error(ErrorCode::BadRequest, "role must be admin or member");
+    auto target = roleIn(serverId, memberId);
+    if (!target)
+        throw Error(ErrorCode::NotFound, "member not found");
+    if (target == Role::Owner)
+        throw Error(ErrorCode::BadRequest, "the owner's role cannot change");
+
+    auto update = _db.prepare("UPDATE server_members SET role = ?3 WHERE server_id = ?1 AND user_id = ?2");
+    update.bind(1, serverId).bind(2, memberId).bind(3, toString(role));
+    update.run();
+    return { serverId, memberId, role, memberIds(loadMembers(serverId)) };
+}
+
 // ---- Invites ----
 
 Invite ChatService::createInvite(
