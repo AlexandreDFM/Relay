@@ -1,0 +1,191 @@
+name: Nightly
+
+# Long or slow checks, kept out of the required pull request checks: a 10-minute fuzz of the
+# server, and the Maestro end-to-end tests on an Android emulator and an iOS simulator.
+on:
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+  # Also on the pull requests that change these checks.
+  pull_request:
+    paths: [".github/workflows/nightly.yml", "frontend/e2e/**"]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    name: Server fuzz (10 minutes)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build libboost-dev
+
+      - name: Cache CPM sources
+        uses: actions/cache@v6
+        with:
+          path: backend/build/_cpm-cache
+          key: cpm-${{ runner.os }}-${{ hashFiles('backend/CMakeLists.txt', 'backend/cmake/**') }}
+
+      - name: Build with ASan and UBSan
+        run: cmake --preset ci -G Ninja && cmake --build --preset ci
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Smoke test and 10 minutes of fuzzing
+        env:
+          RELAY_DATA_DIR: ${{ runner.temp }}/relay-data
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: |
+          ./build/ci/relay_socket_server > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          for _ in $(seq 1 50); do
+            (echo > /dev/tcp/127.0.0.1/8080) 2>/dev/null && break
+            sleep 0.2
+          done
+          status=0
+          node scripts/smoke-test.mjs --fuzz-seconds 600 || status=$?
+          kill -INT "$server"
+          wait "$server" || status=$?
+          tail -n 200 "$RUNNER_TEMP/server.log"
+          if grep -qE "ERROR: (AddressSanitizer|LeakSanitizer)|runtime error:" "$RUNNER_TEMP/server.log"; then status=1; fi
+          exit "$status"
+
+  android:
+    name: Maestro on Android
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v7
+
+      # Hardware acceleration for the emulator.
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Build the server
+        working-directory: backend
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build libboost-dev
+          cmake --preset debug -G Ninja && cmake --build --preset debug
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Build the release app for the tests
+        working-directory: frontend
+        env:
+          RELAY_E2E: "1"
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm expo prebuild --platform android --no-install
+          cd android && ./gradlew assembleRelease --no-daemon
+
+      - name: Run the tests on an emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 36
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          working-directory: frontend
+          script: adb install -r android/app/build/outputs/apk/release/app-release.apk && e2e/run.sh android
+
+      - name: Keep the screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-android
+          path: frontend/e2e/output
+          if-no-files-found: ignore
+
+  ios:
+    name: Maestro on iOS
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Build the server
+        working-directory: backend
+        run: |
+          brew install ninja boost
+          cmake --preset debug -G Ninja && cmake --build --preset debug
+
+      - uses: pnpm/action-setup@v6
+        with:
+          package_json_file: frontend/package.json
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install Maestro
+        run: |
+          curl -fsSL https://get.maestro.mobile.dev | bash
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+
+      - name: Build and install the release app on a simulator
+        working-directory: frontend
+        run: |
+          pnpm install --frozen-lockfile
+          device=$(xcrun simctl list devices available -j | node -e '
+            const { devices } = JSON.parse(require("fs").readFileSync(0, "utf8"));
+            const phone = Object.entries(devices)
+              .filter(([runtime]) => runtime.includes("iOS"))
+              .flatMap(([, list]) => list)
+              .find((d) => d.name.startsWith("iPhone"));
+            console.log(phone.udid);')
+          xcrun simctl boot "$device"
+          pnpm expo run:ios --configuration Release --no-bundler --device "$device"
+
+      - name: Run the tests
+        working-directory: frontend
+        run: e2e/run.sh ios
+
+      - name: Keep the screenshots and logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-ios
+          path: frontend/e2e/output
+          if-no-files-found: ignore

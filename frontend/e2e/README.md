@@ -34,6 +34,10 @@ Screenshots and Maestro's logs go to `e2e/output/` (ignored by git). Extra optio
 
 The first build takes 15 to 25 minutes; later ones are incremental. `expo run` generates the native `ios/` and `android/` folders (ignored by git) and changes the `ios` and `android` scripts in `package.json`: discard that change.
 
+## In CI
+
+The `Nightly` workflow ([.github/workflows/nightly.yml](../../.github/workflows/nightly.yml)) runs the suite every night on an Android emulator (Linux) and an iOS simulator (macOS), and on pull requests that change `e2e/` or the workflow. Run it by hand from the Actions tab. Screenshots and logs are kept as artifacts of the run.
+
 ## Notes
 
 - The app is built without `EXPO_PUBLIC_WS_URL`, so it connects to `ws://localhost:8080`. The iOS simulator shares the machine's `localhost`; for Android, `run.sh` forwards the port with `adb reverse`.
