@@ -40,6 +40,7 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 
 ### Fixed
 
+- Password hashing ran on the network threads: many logins at once used about 19 MiB per CPU core and held up other users' messages. `auth.*` requests now run on their own pool (`RELAY_AUTH_THREADS`, default 2).
 - iOS and Android: long press on a message opened the system copy menu instead of the edit and delete actions; the first touch with the keyboard open was lost; the conversation list started under the transparent iOS 26 header; the composer sat away from, or behind, the iOS keyboard.
 - VoiceOver read the composer label twice, and some actions had no label or button role.
 - Server crashes on malformed or truncated frames.

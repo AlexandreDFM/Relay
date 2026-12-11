@@ -100,6 +100,7 @@ pnpm start                      # Expo dev server: press w (web), i (iOS) or a (
 | `RELAY_TRUST_PROXY` | `0` | set to `1` behind a reverse proxy to rate-limit on the last `X-Forwarded-For` address |
 | `RELAY_ALLOWED_ORIGINS` | empty (all) | comma-separated list of web origins allowed to connect |
 | `RELAY_THREADS` | number of CPU cores | I/O threads |
+| `RELAY_AUTH_THREADS` | `2` | threads for the `auth.*` requests: each password hash takes about 19 MiB and some CPU time, so this caps both |
 | `RELAY_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 ### Client
