@@ -179,7 +179,10 @@ TEST_CASE("ids are never reused")
 TEST_CASE("members leave, are removed and get roles by rank")
 {
     World world;
-    auto [serverId, channelId] = world.server();
+    // Plain variables: clang-analyzer loses track of structured bindings captured by the lambdas below.
+    const auto created = world.server();
+    const Id serverId = created.first;
+    const Id channelId = created.second;
     Id third = world.auth.registerUser("Third", "long password").id;
     world.chat.acceptInvite(third, world.chat.createInvite(world.owner, serverId, std::nullopt, std::nullopt).code);
 

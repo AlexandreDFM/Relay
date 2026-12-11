@@ -108,7 +108,7 @@ namespace {
         const auto& payload = call.payload();
         const auto roleName = requireString(payload, "role");
         if (roleName != "admin" && roleName != "member")
-            throw Error(ErrorCode::BadRequest, "'role' must be \"admin\" or \"member\"");
+            throw Error(ErrorCode::BadRequest, R"('role' must be "admin" or "member")");
         auto change = chat(call).setRole(
             call.userId(), requireId(payload, "serverId"), requireId(payload, "userId"), parseRole(roleName));
         call.emit(std::move(change.recipients), "server.member_updated",
