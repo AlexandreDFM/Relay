@@ -17,12 +17,12 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - Client: open a direct conversation from Home, load older messages when scrolling up, minimum password length of 8 characters on registration.
 - The web image proxies `/ws` to the server, so the web app connects on its own origin (`wss://` behind HTTPS); in Docker Compose the server trusts that proxy and its port is published on `127.0.0.1` only.
 - `docs/architecture.md` with Mermaid diagrams (components, request flow, sessions, data model) and `CONTRIBUTING.md`.
-- Load test script (`backend/scripts/bench.mjs`) and its results in `docs/performance.md`.
 - Mobile end-to-end tests with Maestro (`frontend/e2e/`), run on iOS and Android against a local server, with a second user checking real-time delivery.
 - GitHub Actions workflows for the backend (sanitizers, tests, smoke test, clang-tidy), the frontend and the Docker images; `.clang-tidy` configuration.
 - Protocol v1.1, documented in `docs/protocol.md`: one reply per request, JSON payloads, events that carry their data, presence (opcode 14); since replaced by v2.
 - Server configuration through `RELAY_*` environment variables.
 - CMake presets (`debug`, `release`, `asan`, `ci`), Catch2 unit tests and a Node smoke test with a fuzzing pass.
+- Load test script (`backend/scripts/bench.mjs`) and its results in `docs/performance.md`.
 - Demo seed in `backend/seed/`, copied into an empty data folder on first start.
 - Client: automatic reconnection with session restore, live presence, unread badges and in-app notifications, message editing, light and dark themes, French and English.
 - Client unit tests (Jest) for the protocol, the WebSocket client and the state reducers.
