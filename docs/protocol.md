@@ -91,7 +91,15 @@ Every command except `auth.register`, `auth.login` and `auth.resume` needs a log
 | `auth.login` | `name`, `password`, `device?` | `user`, `token`, `expiresAt` | Opens a session. Keep the token: it is shown only once. |
 | `auth.resume` | `token` | `user`, `expiresAt` | Logs this connection in with a session token, e.g. after a reconnection. Extends the session. |
 | `auth.logout` | — | — | Revokes the session token. |
+| `auth.password` | `currentPassword`, `newPassword` | — | Changes the password and revokes every other session; their connections are closed. |
+| `auth.delete` | `password` | — | Deletes the account (see below). This connection stays open, signed out. Refused with `CONFLICT` while the user owns a server. |
+| `session.list` | — | `sessions` | The user's sessions: `id`, `device`, `createdAt`, `lastSeenAt`, `current`. |
+| `session.revoke` | `sessionId` | — | Revokes one of the user's sessions and closes its connections. Revoking the current one signs this connection out. |
 | `user.list` | — | `users` | Every user, with presence. |
+
+A deleted account cannot log in, and its name can be taken again. It leaves its servers and
+conversations; its messages stay, with their `authorId`. Clients show such authors, missing from
+`user.list`, as deleted users.
 
 Session tokens are 256-bit random values. The server stores only their BLAKE2b hash. A session
 expires after 30 days without use (`RELAY_SESSION_TTL_DAYS`). Passwords are stored as Argon2id hashes.
@@ -133,6 +141,7 @@ while `hasMore` is true.
 |---|---|---|
 | `presence.updated` | `userId`, `online` | Every logged-in session |
 | `user.created` | `user` | Every logged-in session |
+| `user.deleted` | `userId` | Every logged-in session |
 | `server.created` | `server`, `channels` | The creator's other sessions |
 | `server.deleted` | `serverId` | Former members |
 | `server.member_joined` | `serverId`, `userId`, `role` | Server members |
@@ -152,6 +161,7 @@ should reload its lists.
 - `auth.register`, `auth.login` and `auth.resume`: 10 attempts per client address, then one every
   6 seconds. Behind a reverse proxy, set `RELAY_TRUST_PROXY=1` so that the address is read from
   `X-Forwarded-For`.
+- `auth.password` and `auth.delete`: 10 attempts per account, then one every 6 seconds.
 - Browsers must connect from an allowed origin when `RELAY_ALLOWED_ORIGINS` is set.
 
 ## Example session
@@ -178,7 +188,7 @@ should reload its lists.
 | Chats inside or outside servers | Server `text` channels and `dm` channels |
 | Per-chat message ids, whole history loaded | Global message ids, pagination with `before` |
 | Permanent invites per server and per chat | Server invites with optional expiry and use limit |
-| — | `message.delete`, `dm.open`, `user.created`, rate limiting |
+| — | `message.delete`, `dm.open`, `user.created`, account and session management, rate limiting |
 
 On first start, the server imports the v1 JSON files found in `RELAY_DATA_DIR` (or the demo seed)
 into the database: user ids are kept and passwords are hashed.

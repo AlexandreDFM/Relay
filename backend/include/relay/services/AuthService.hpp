@@ -22,6 +22,15 @@ struct LoginResult {
     std::string expiresAt;
 };
 
+/// An open session of a user, as listed to them.
+struct SessionInfo {
+    std::string id; ///< public id: the start of the token hash
+    std::string tokenHash;
+    std::optional<std::string> device;
+    std::string createdAt;
+    std::string lastSeenAt;
+};
+
 struct ResumedSession {
     User user;
     std::string tokenHash;
@@ -48,11 +57,29 @@ public:
     /// Revokes a session.
     void logout(std::string_view tokenHash);
 
+    /// Checks the current password, sets the new one (already validated) and revokes every other
+    /// session of the user. Returns the hashes of the revoked sessions. Throws Error(Unauthorized).
+    std::vector<std::string> changePassword(
+        Id userId, std::string_view currentTokenHash, std::string_view currentPassword, std::string_view newPassword);
+
+    /// Checks the password, then deletes the account: the name is freed, the sessions, server
+    /// memberships and conversations are removed, and the messages stay (their author shows as
+    /// deleted). Refused with Error(Conflict) while the user owns a server. Returns the hashes of
+    /// the removed sessions.
+    std::vector<std::string> deleteAccount(Id userId, std::string_view password);
+
+    /// Unexpired sessions of a user, most recently used first.
+    std::vector<SessionInfo> sessions(Id userId);
+    /// Revokes one session of a user by its public id. Returns its token hash. Throws Error(NotFound).
+    std::string revokeSession(Id userId, std::string_view sessionId);
+
     std::vector<User> users();
     std::optional<User> user(Id id);
 
 private:
     const std::string& dummyHash();
+    /// Throws Error(Unauthorized) unless the password is the user's.
+    void checkPassword(Id userId, std::string_view password);
 
     db::Database& _db;
     crypto::PasswordParams _params;

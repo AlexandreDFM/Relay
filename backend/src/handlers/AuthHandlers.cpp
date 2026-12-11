@@ -22,6 +22,12 @@ namespace {
         call.session.tokenHash = std::move(tokenHash);
     }
 
+    void signOut(Call& call)
+    {
+        call.session.userId.reset();
+        call.session.tokenHash.clear();
+    }
+
     // auth.register {name, password} -> {user}
     json::object registerUser(Call& call)
     {
@@ -61,8 +67,58 @@ namespace {
     json::object logout(Call& call)
     {
         call.services.auth.logout(call.session.tokenHash);
-        call.session.userId.reset();
-        call.session.tokenHash.clear();
+        signOut(call);
+        return {};
+    }
+
+    // auth.password {currentPassword, newPassword} -> {}
+    json::object changePassword(Call& call)
+    {
+        const auto& payload = call.payload();
+        std::string newPassword = validatePassword(requireString(payload, "newPassword"));
+        const Id userId = call.userId();
+        auto revoked = call.services.auth.changePassword(
+            userId, call.session.tokenHash, requireString(payload, "currentPassword"), newPassword);
+        call.services.registry.closeSessions(userId, revoked);
+        log::info("user {} changed their password ({} other session(s) revoked)", userId, revoked.size());
+        return {};
+    }
+
+    // auth.delete {password} -> {}
+    json::object deleteAccount(Call& call)
+    {
+        const Id userId = call.userId();
+        auto revoked = call.services.auth.deleteAccount(userId, requireString(call.payload(), "password"));
+        // This connection stays open to get the reply; it is only signed out.
+        std::erase(revoked, call.session.tokenHash);
+        signOut(call);
+        call.services.registry.closeSessions(userId, revoked);
+        call.broadcast("user.deleted", { { "userId", userId } });
+        log::info("user {} deleted their account", userId);
+        return {};
+    }
+
+    // session.list {} -> {sessions}
+    json::object listSessions(Call& call)
+    {
+        json::array sessions;
+        for (const auto& session : call.services.auth.sessions(call.userId()))
+            sessions.push_back(json::object { { "id", session.id },
+                { "device", session.device ? json::value(*session.device) : json::value(nullptr) },
+                { "createdAt", session.createdAt }, { "lastSeenAt", session.lastSeenAt },
+                { "current", session.tokenHash == call.session.tokenHash } });
+        return { { "sessions", std::move(sessions) } };
+    }
+
+    // session.revoke {sessionId} -> {}
+    json::object revokeSession(Call& call)
+    {
+        const Id userId = call.userId();
+        std::string tokenHash = call.services.auth.revokeSession(userId, requireString(call.payload(), "sessionId"));
+        if (tokenHash == call.session.tokenHash)
+            signOut(call);
+        else
+            call.services.registry.closeSessions(userId, { tokenHash });
         return {};
     }
 
@@ -83,6 +139,10 @@ void addAuthRoutes(Router& router)
     router.add("auth.login", { login, false, true });
     router.add("auth.resume", { resume, false, true });
     router.add("auth.logout", { logout, true, false });
+    router.add("auth.password", { changePassword, true, true });
+    router.add("auth.delete", { deleteAccount, true, true });
+    router.add("session.list", { listSessions, true, false });
+    router.add("session.revoke", { revokeSession, true, false });
     router.add("user.list", { listUsers, true, false });
 }
 
