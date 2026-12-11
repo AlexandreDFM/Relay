@@ -20,6 +20,10 @@
     "format:check": "prettier --check .",
     "test": "jest",
     "test:watch": "jest --watch",
+    "e2e:build:ios": "expo run:ios --configuration Release --no-bundler",
+    "e2e:build:android": "RELAY_E2E=1 expo run:android --variant release --no-bundler",
+    "e2e:ios": "e2e/run.sh ios",
+    "e2e:android": "e2e/run.sh android",
     "doctor": "pnpm dlx expo-doctor@latest"
   },
   "jest": {

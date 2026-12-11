@@ -17,6 +17,7 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - Client: open a direct conversation from Home, load older messages when scrolling up, minimum password length of 8 characters on registration.
 - The web image proxies `/ws` to the server, so the web app connects on its own origin (`wss://` behind HTTPS); in Docker Compose the server trusts that proxy and its port is published on `127.0.0.1` only.
 - `docs/architecture.md` with Mermaid diagrams (components, request flow, sessions, data model) and `CONTRIBUTING.md`.
+- Mobile end-to-end tests with Maestro (`frontend/e2e/`), run on iOS and Android against a local server, with a second user checking real-time delivery.
 - GitHub Actions workflows for the backend (sanitizers, tests, smoke test, clang-tidy), the frontend and the Docker images; `.clang-tidy` configuration.
 - Protocol v1.1, documented in `docs/protocol.md`: one reply per request, JSON payloads, events that carry their data, presence (opcode 14); since replaced by v2.
 - Server configuration through `RELAY_*` environment variables.
@@ -39,6 +40,8 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 
 ### Fixed
 
+- iOS and Android: long press on a message opened the system copy menu instead of the edit and delete actions; the first touch with the keyboard open was lost; the conversation list started under the transparent iOS 26 header; the composer sat away from, or behind, the iOS keyboard.
+- VoiceOver read the composer label twice, and some actions had no label or button role.
 - Server crashes on malformed or truncated frames.
 - Dangling session references after a disconnection.
 - Joining a server now gives access to its chats; deleting a server cleans up its chats and members.

@@ -82,6 +82,7 @@ pnpm start                      # Expo dev server: press w (web), i (iOS) or a (
 | `pnpm test` | unit tests (Jest) |
 | `pnpm lint` / `pnpm typecheck` / `pnpm format:check` | quality checks |
 | `pnpm build:web` | static web export in `dist/` |
+| `pnpm e2e:ios` / `pnpm e2e:android` | end-to-end tests on a simulator or emulator, with Maestro (see [frontend/e2e/](frontend/e2e/README.md)) |
 | `pnpm doctor` | Expo dependency check (runs `expo-doctor` through `pnpm dlx`; some checks need `npm` on the `PATH`) |
 
 ## Configuration
@@ -128,6 +129,8 @@ GitHub Actions runs on every pull request and on `main`:
 - **Backend**: `ci` preset build with ASan and UBSan, unit tests, the smoke test against a running server, and clang-tidy.
 - **Frontend**: type checking, lint, formatting, unit tests and the web export.
 - **Docker**: both images are built; version tags (`v*`) push them to the GitHub Container Registry.
+
+The mobile end-to-end tests ([frontend/e2e/](frontend/e2e/README.md)) are not in CI yet: they need a simulator or an emulator and run locally.
 
 ## Roadmap
 

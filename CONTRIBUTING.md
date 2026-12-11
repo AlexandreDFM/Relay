@@ -29,6 +29,8 @@ Client, from `frontend/`:
 pnpm typecheck && pnpm lint && pnpm format:check && pnpm test
 ```
 
+For a change to the screens, also run the mobile end-to-end tests on iOS and Android ([frontend/e2e/README.md](frontend/e2e/README.md)). The flows find elements by `testID`: keep the existing ones when you rework a screen.
+
 ## Changing the protocol
 
 A protocol change touches both parts in the same pull request:

@@ -1,0 +1,28 @@
+# Direct conversation opened from Home.
+appId: dev.relay.app
+---
+# On iOS the keyboard covers the tab bar: scrolling the conversation closes it.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%, 35%
+          end: 50%, 55%
+      - waitForAnimationToEnd
+- tapOn:
+    id: tab.home
+- tapOn: Send a message to Bull
+- extendedWaitUntil:
+    visible:
+      id: chat.input
+    timeout: 10000
+- tapOn:
+    id: chat.input
+- inputText: Private hello
+- tapOn:
+    id: chat.send
+- extendedWaitUntil:
+    visible: "Private hello.*"
+    timeout: 10000
+- takeScreenshot: screenshots/06-direct-message

@@ -104,6 +104,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
 
                         <TextField
                             className="mb-4"
+                            testID="auth.username"
                             label={t("auth.username")}
                             value={name}
                             onChangeText={setName}
@@ -117,6 +118,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                         <TextField
                             ref={passwordRef}
                             className="mb-4"
+                            testID="auth.password"
                             label={t("auth.password")}
                             value={password}
                             onChangeText={setPassword}
@@ -130,6 +132,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                             <TextField
                                 ref={confirmationRef}
                                 className="mb-4"
+                                testID="auth.confirm-password"
                                 label={t("auth.confirmPassword")}
                                 value={confirmation}
                                 onChangeText={setConfirmation}
@@ -157,6 +160,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
                         ) : null}
 
                         <Button
+                            testID="auth.submit"
                             title={isRegister ? t("auth.register") : t("auth.login")}
                             onPress={() => void submit()}
                             disabled={!canSubmit}

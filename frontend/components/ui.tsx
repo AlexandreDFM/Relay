@@ -174,8 +174,20 @@ export function ConfirmDialog({
                 <View className="w-full max-w-sm rounded-2xl bg-white p-6 dark:bg-slate-800">
                     <Text className="mb-6 text-center text-base text-slate-900 dark:text-slate-100">{message}</Text>
                     <View className="flex-row gap-3">
-                        <Button className="flex-1" variant="secondary" title={cancelLabel} onPress={onCancel} />
-                        <Button className="flex-1" variant="danger" title={confirmLabel} onPress={onConfirm} />
+                        <Button
+                            testID="confirm-dialog.cancel"
+                            className="flex-1"
+                            variant="secondary"
+                            title={cancelLabel}
+                            onPress={onCancel}
+                        />
+                        <Button
+                            testID="confirm-dialog.confirm"
+                            className="flex-1"
+                            variant="danger"
+                            title={confirmLabel}
+                            onPress={onConfirm}
+                        />
                     </View>
                 </View>
             </View>

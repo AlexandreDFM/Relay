@@ -37,3 +37,6 @@ pnpm-debug.*
 
 # tests
 coverage/
+
+# Mobile end-to-end test output (logs, screenshots)
+/e2e/output/

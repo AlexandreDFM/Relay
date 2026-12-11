@@ -60,20 +60,35 @@ export default function TabsLayout() {
                 headerRight: () => <HeaderActions />,
             }}
         >
-            <Tabs.Screen name="index" options={{ title: t("tabs.home"), tabBarIcon: tabIcon("home-outline") }} />
+            <Tabs.Screen
+                name="index"
+                options={{ title: t("tabs.home"), tabBarIcon: tabIcon("home-outline"), tabBarButtonTestID: "tab.home" }}
+            />
             <Tabs.Screen
                 name="chats"
                 options={{
                     title: t("tabs.chats"),
+                    tabBarButtonTestID: "tab.chats",
                     headerShown: false,
                     tabBarIcon: tabIcon("chatbubbles-outline"),
                     tabBarBadge: unread > 0 ? (unread > 99 ? "99+" : unread) : undefined,
                 }}
             />
-            <Tabs.Screen name="profile" options={{ title: t("tabs.profile"), tabBarIcon: tabIcon("person-outline") }} />
+            <Tabs.Screen
+                name="profile"
+                options={{
+                    title: t("tabs.profile"),
+                    tabBarIcon: tabIcon("person-outline"),
+                    tabBarButtonTestID: "tab.profile",
+                }}
+            />
             <Tabs.Screen
                 name="settings"
-                options={{ title: t("tabs.settings"), tabBarIcon: tabIcon("settings-outline") }}
+                options={{
+                    title: t("tabs.settings"),
+                    tabBarIcon: tabIcon("settings-outline"),
+                    tabBarButtonTestID: "tab.settings",
+                }}
             />
         </Tabs>
     );

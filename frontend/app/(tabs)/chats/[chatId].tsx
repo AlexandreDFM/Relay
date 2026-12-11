@@ -251,6 +251,7 @@ export default function ChatScreen() {
                     {selected.authorId === me?.id ? (
                         <Pressable
                             accessibilityRole="button"
+                            testID="chat.action.edit"
                             accessibilityLabel={t("chats.edit")}
                             onPress={() => startEditing(selected)}
                             className="flex-row items-center gap-1"
@@ -261,6 +262,7 @@ export default function ChatScreen() {
                     ) : null}
                     <Pressable
                         accessibilityRole="button"
+                        testID="chat.action.delete"
                         accessibilityLabel={t("chats.delete")}
                         onPress={() => {
                             setDeleting(selected);
@@ -321,6 +323,7 @@ export default function ChatScreen() {
                     onKeyPress={onKeyPress}
                     placeholder={t("chats.placeholder")}
                     placeholderTextColor={colors.muted}
+                    testID="chat.input"
                     // iOS already reads the placeholder: a label equal to it would be read twice.
                     accessibilityLabel={Platform.OS === "ios" ? undefined : t("chats.placeholder")}
                     multiline
@@ -329,6 +332,7 @@ export default function ChatScreen() {
                 />
                 <Pressable
                     accessibilityRole="button"
+                    testID="chat.send"
                     accessibilityLabel={editing ? t("common.save") : t("chats.send")}
                     disabled={!draft.trim() || sending}
                     onPress={() => void submit()}
