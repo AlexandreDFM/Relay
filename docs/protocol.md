@@ -73,6 +73,7 @@ from v1 keep their original local time without a zone (`2024-11-03T21:15:08`).
 // Message
 { "id": 981, "channelId": 12, "authorId": 0, "content": "Salut - ça va ?",
   "createdAt": "…", "editedAt": null }
+// A message sent with a clientId also carries it: "clientId": "m-1f3a…"
 
 // Invite
 { "code": "k3J9xQm2PaL0", "serverId": 0, "createdBy": 0, "createdAt": "…",
@@ -120,12 +121,17 @@ expires after 30 days without use (`RELAY_SESSION_TTL_DAYS`). Passwords are stor
 | Type | Payload | Data | Rights |
 |---|---|---|---|
 | `message.list` | `channelId`, `before?` (message id), `limit?` (1–100, default 50) | `messages` (oldest first), `hasMore` | Channel members |
-| `message.send` | `channelId`, `content` | `message` | Channel members. Content: 1–4000 bytes, not blank, kept verbatim. |
+| `message.send` | `channelId`, `content`, `clientId?` | `message` | Channel members. Content: 1–4000 bytes, not blank, kept verbatim. |
 | `message.edit` | `messageId`, `content` | `message` | Author |
 | `message.delete` | `messageId` | — | Author, or server owner/admin |
 
 To load older messages, send `message.list` again with `before` set to the oldest id received,
 while `hasMore` is true.
+
+`clientId` (1–64 letters, digits, `-` or `_`) is an id the client picks for a message it sends. When
+the connection drops before the reply, the client sends the message again with the same `clientId`:
+the server then returns the message it already stored, without storing or announcing it twice.
+A `clientId` belongs to its author and to one channel.
 
 ## Events
 
@@ -178,7 +184,7 @@ should reload its lists.
 | Chats inside or outside servers | Server `text` channels and `dm` channels |
 | Per-chat message ids, whole history loaded | Global message ids, pagination with `before` |
 | Permanent invites per server and per chat | Server invites with optional expiry and use limit |
-| — | `message.delete`, `dm.open`, `user.created`, rate limiting |
+| — | `message.delete`, `dm.open`, `user.created`, `clientId` on `message.send`, rate limiting |
 
 On first start, the server imports the v1 JSON files found in `RELAY_DATA_DIR` (or the demo seed)
 into the database: user ids are kept and passwords are hashed.

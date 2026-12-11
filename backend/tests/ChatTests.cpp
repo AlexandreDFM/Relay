@@ -175,3 +175,23 @@ TEST_CASE("ids are never reused")
     world.chat.deleteServer(world.owner, first);
     CHECK(world.chat.createServer(world.owner, "B").server.id > first);
 }
+
+TEST_CASE("a message sent again with the same client id is stored once")
+{
+    World world;
+    auto [serverId, channelId] = world.server();
+    auto other = world.chat.createChannel(world.owner, serverId, "other").id;
+
+    auto first = world.chat.sendMessage(world.member, channelId, "hello", "c-1");
+    CHECK_FALSE(first.duplicate);
+    CHECK(first.message.clientId == "c-1");
+
+    auto again = world.chat.sendMessage(world.member, channelId, "hello", "c-1");
+    CHECK(again.duplicate);
+    CHECK(again.message.id == first.message.id);
+    CHECK(world.chat.messages(world.member, channelId, std::nullopt, 50).messages.size() == 1);
+
+    // The id belongs to its author: someone else may use it, but not in another channel.
+    CHECK_FALSE(world.chat.sendMessage(world.owner, channelId, "hi", "c-1").duplicate);
+    CHECK(throwsCode([&] { world.chat.sendMessage(world.member, other, "hello", "c-1"); }, ErrorCode::BadRequest));
+}

@@ -133,14 +133,19 @@ namespace {
         return { { "messages", toArray(page.messages) }, { "hasMore", page.hasMore } };
     }
 
-    // message.send {channelId, content} -> {message}
+    // message.send {channelId, content, clientId?} -> {message}
     json::object sendMessage(Call& call)
     {
         const auto& payload = call.payload();
-        auto posted = chat(call).sendMessage(
-            call.userId(), requireId(payload, "channelId"), validateMessage(requireString(payload, "content")));
+        std::optional<std::string> clientId;
+        if (auto value = optionalString(payload, "clientId"))
+            clientId = validateClientId(*value);
+        auto posted = chat(call).sendMessage(call.userId(), requireId(payload, "channelId"),
+            validateMessage(requireString(payload, "content")), std::move(clientId));
         auto message = toJson(posted.message);
-        call.emit(std::move(posted.recipients), "message.created", { { "message", message } });
+        // A message sent again was already announced the first time.
+        if (!posted.duplicate)
+            call.emit(std::move(posted.recipients), "message.created", { { "message", message } });
         return { { "message", std::move(message) } };
     }
 

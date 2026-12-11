@@ -58,6 +58,8 @@ struct Message {
     std::string content;
     std::string createdAt;
     std::optional<std::string> editedAt;
+    /// Id chosen by the sending client (see message.send), if any.
+    std::optional<std::string> clientId;
 };
 
 struct Invite {
