@@ -11,9 +11,9 @@ RUN pnpm install --frozen-lockfile
 
 COPY . .
 
-# Optional: bake a fixed server URL into the bundle (otherwise the page
-# connects to ws://<page host>:8080).
-ARG EXPO_PUBLIC_WS_URL=""
+# Server URL baked into the bundle. The default "/ws" goes through the nginx
+# proxy below, on the same origin as the page (wss:// behind HTTPS).
+ARG EXPO_PUBLIC_WS_URL="/ws"
 ENV EXPO_PUBLIC_WS_URL=${EXPO_PUBLIC_WS_URL}
 
 RUN pnpm build:web
@@ -21,7 +21,11 @@ RUN pnpm build:web
 # ---- Runtime: nginx ---------------------------------------------------------
 FROM nginx:1.29-alpine
 
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Address of the Relay server that /ws is proxied to.
+ENV RELAY_BACKEND=backend:8080
+# Let the nginx entrypoint fill NGINX_LOCAL_RESOLVERS from /etc/resolv.conf.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
 EXPOSE 80
