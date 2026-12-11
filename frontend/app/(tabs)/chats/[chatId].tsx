@@ -155,7 +155,6 @@ export default function ChatScreen() {
         <KeyboardAvoidingView
             className="flex-1 bg-white dark:bg-slate-900"
             behavior={Platform.OS === "ios" ? "padding" : undefined}
-            keyboardVerticalOffset={Platform.OS === "ios" ? 90 : 0}
         >
             <Stack.Screen options={{ title }} />
             <ConnectionBanner />
@@ -164,6 +163,10 @@ export default function ChatScreen() {
                 inverted
                 data={items}
                 keyExtractor={(message) => String(message.id)}
+                // With the keyboard open, a long press on a message must open its actions instead of
+                // only closing the keyboard; scrolling the conversation closes it.
+                keyboardShouldPersistTaps="handled"
+                keyboardDismissMode="on-drag"
                 contentContainerClassName="px-3 py-2"
                 onEndReached={() => void loadOlder()}
                 onEndReachedThreshold={0.3}
@@ -195,7 +198,12 @@ export default function ChatScreen() {
                                 accessibilityHint={canDelete ? `${t("chats.edit")} / ${t("chats.delete")}` : undefined}
                                 className={`rounded-2xl px-3 py-2 ${mine ? "rounded-br-md bg-brand-500" : "rounded-bl-md bg-slate-100 dark:bg-slate-800"} ${editing?.id === item.id || selected?.id === item.id ? "opacity-60" : ""}`}
                             >
-                                <Text selectable className={mine ? "text-white" : "text-slate-900 dark:text-slate-100"}>
+                                {/* On iOS and Android, selectable text takes the long press for the system copy
+                                    menu: keep it only where the long press opens no action bar. */}
+                                <Text
+                                    selectable={Platform.OS === "web" || !canDelete}
+                                    className={mine ? "text-white" : "text-slate-900 dark:text-slate-100"}
+                                >
                                     {item.content}
                                 </Text>
                                 <View className="mt-1 flex-row items-center justify-end gap-1">
@@ -239,6 +247,7 @@ export default function ChatScreen() {
                     {selected.authorId === me?.id ? (
                         <Pressable
                             accessibilityRole="button"
+                            accessibilityLabel={t("chats.edit")}
                             onPress={() => startEditing(selected)}
                             className="flex-row items-center gap-1"
                         >
@@ -248,6 +257,7 @@ export default function ChatScreen() {
                     ) : null}
                     <Pressable
                         accessibilityRole="button"
+                        accessibilityLabel={t("chats.delete")}
                         onPress={() => {
                             setDeleting(selected);
                             setSelected(null);
@@ -258,7 +268,12 @@ export default function ChatScreen() {
                         <Text className="text-sm text-red-600 dark:text-red-400">{t("chats.delete")}</Text>
                     </Pressable>
                     <View className="flex-1" />
-                    <Pressable accessibilityLabel={t("common.cancel")} onPress={() => setSelected(null)} hitSlop={8}>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t("common.cancel")}
+                        onPress={() => setSelected(null)}
+                        hitSlop={8}
+                    >
                         <Ionicons name="close" size={18} color={colors.muted} />
                     </Pressable>
                 </View>
@@ -277,7 +292,12 @@ export default function ChatScreen() {
                 <View className="flex-row items-center border-t border-slate-200 bg-slate-50 px-4 py-2 dark:border-slate-700 dark:bg-slate-800">
                     <Ionicons name="pencil" size={14} color={colors.tint} />
                     <Text className="ml-2 flex-1 text-sm text-slate-600 dark:text-slate-300">{t("chats.editing")}</Text>
-                    <Pressable accessibilityLabel={t("common.cancel")} onPress={cancelEditing} hitSlop={8}>
+                    <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={t("common.cancel")}
+                        onPress={cancelEditing}
+                        hitSlop={8}
+                    >
                         <Ionicons name="close" size={18} color={colors.muted} />
                     </Pressable>
                 </View>
@@ -297,7 +317,8 @@ export default function ChatScreen() {
                     onKeyPress={onKeyPress}
                     placeholder={t("chats.placeholder")}
                     placeholderTextColor={colors.muted}
-                    accessibilityLabel={t("chats.placeholder")}
+                    // iOS already reads the placeholder: a label equal to it would be read twice.
+                    accessibilityLabel={Platform.OS === "ios" ? undefined : t("chats.placeholder")}
                     multiline
                     maxLength={MAX_LENGTH}
                     className="max-h-32 min-h-11 flex-1 rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-base text-slate-900 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-100"

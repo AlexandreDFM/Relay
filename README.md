@@ -109,6 +109,8 @@ pnpm start                      # Expo dev server: press w (web), i (iOS) or a (
 
 The Docker image is built with `/ws` and proxies it to `RELAY_BACKEND` (default `backend:8080`, set at run time). To point the bundle at another server, pass it at build time: `EXPO_PUBLIC_WS_URL=wss://relay.example.com docker compose build frontend`.
 
+Mobile release builds (`expo run:ios --configuration Release`, `expo run:android --variant release`, or EAS) have no Metro host to fall back on: set `EXPO_PUBLIC_WS_URL` to the public `wss://` address. Android release builds refuse unencrypted `ws://` connections; only debug builds allow them, for local development.
+
 ## Repository layout
 
 ```
