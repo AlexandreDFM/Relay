@@ -1,10 +1,9 @@
-import { Image, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 
 import { ConnectionBanner } from "@/components/ConnectionBanner";
+import { Avatar } from "@/components/ui";
 import { useT } from "@/lib/i18n";
 import { useRelay } from "@/store/relay";
-
-const profilePicture = require("@/assets/images/best-teacher.png");
 
 export default function ProfileScreen() {
     const t = useT();
@@ -18,12 +17,7 @@ export default function ProfileScreen() {
         <View className="flex-1 bg-white dark:bg-slate-900">
             <ConnectionBanner />
             <ScrollView contentContainerClassName="items-center p-8">
-                <Image
-                    source={profilePicture}
-                    accessibilityIgnoresInvertColors
-                    className="h-40 w-40 rounded-3xl"
-                    style={{ width: 160, height: 160 }}
-                />
+                <Avatar name={user?.name ?? ""} id={user?.id} size="lg" />
                 <Text className="mt-4 text-2xl font-bold text-slate-900 dark:text-slate-100">{user?.name}</Text>
                 <View className="mt-2 flex-row items-center gap-2">
                     <View className={`h-2.5 w-2.5 rounded-full ${online ? "bg-emerald-500" : "bg-slate-400"}`} />
