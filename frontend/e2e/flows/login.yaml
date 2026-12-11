@@ -25,6 +25,14 @@ appId: dev.relay.app
       - waitForAnimationToEnd
       - eraseText: 10
       - inputText: pass
+      # A full-screen keyboard (Android emulators in CI) covers the button. hideKeyboard would
+      # press Back, which closes the app: tap outside the fields instead.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn: "Real-time messaging"
+            - waitForAnimationToEnd
       - assertVisible:
           id: auth.submit
           enabled: true
