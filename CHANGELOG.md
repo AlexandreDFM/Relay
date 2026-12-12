@@ -17,6 +17,7 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - Client: open a direct conversation from Home, load older messages when scrolling up, minimum password length of 8 characters on registration.
 - The web image proxies `/ws` to the server, so the web app connects on its own origin (`wss://` behind HTTPS); in Docker Compose the server trusts that proxy and its port is published on `127.0.0.1` only.
 - `docs/architecture.md` with Mermaid diagrams (components, request flow, sessions, data model) and `CONTRIBUTING.md`.
+- Messages written offline are queued and sent when the connection comes back; a refused message can be retried or discarded. `message.send` takes an optional `clientId`, so a message sent again after a lost reply is stored and announced once (database migration 002).
 - Mobile end-to-end tests with Maestro (`frontend/e2e/`), run on iOS and Android against a local server, with a second user checking real-time delivery.
 - GitHub Actions workflows for the backend (sanitizers, tests, smoke test, clang-tidy), the frontend and the Docker images; `.clang-tidy` configuration.
 - Protocol v1.1, documented in `docs/protocol.md`: one reply per request, JSON payloads, events that carry their data, presence (opcode 14); since replaced by v2.

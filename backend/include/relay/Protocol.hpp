@@ -63,6 +63,7 @@ namespace limits {
     inline constexpr std::size_t maxPageSize = 100;
     inline constexpr std::size_t maxDmMembers = 10;
     inline constexpr std::size_t maxDevice = 128;
+    inline constexpr std::size_t maxClientId = 64;
     inline constexpr std::size_t maxFrame = std::size_t { 64 } * 1024;
 }
 
@@ -95,5 +96,7 @@ std::string validateName(std::string_view text, std::size_t maxLength, std::stri
 std::string validatePassword(std::string_view text);
 /// Validates message content (any character but NUL, not blank).
 std::string validateMessage(std::string_view text);
+/// Validates a client message id: 1 to 64 letters, digits, '-' or '_'.
+std::string validateClientId(std::string_view text);
 
 } // namespace relay

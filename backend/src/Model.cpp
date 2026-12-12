@@ -94,9 +94,12 @@ json::object toJson(const Channel& channel)
 
 json::object toJson(const Message& message)
 {
-    return { { "id", message.id }, { "channelId", message.channelId }, { "authorId", message.authorId },
-        { "content", message.content }, { "createdAt", message.createdAt },
+    json::object object { { "id", message.id }, { "channelId", message.channelId },
+        { "authorId", message.authorId }, { "content", message.content }, { "createdAt", message.createdAt },
         { "editedAt", optional(message.editedAt) } };
+    if (message.clientId)
+        object["clientId"] = *message.clientId;
+    return object;
 }
 
 json::object toJson(const Invite& invite)

@@ -16,7 +16,8 @@ namespace {
     constexpr std::size_t inviteCodeLength = 12;
 
     constexpr std::string_view channelColumns = "c.id, c.server_id, c.kind, c.name, c.position, c.created_at";
-    constexpr std::string_view messageColumns = "id, channel_id, author_id, content, created_at, edited_at";
+    constexpr std::string_view messageColumns
+        = "id, channel_id, author_id, content, created_at, edited_at, client_id";
 
     Channel readChannel(const db::Statement& row)
     {
@@ -32,7 +33,8 @@ namespace {
 
     Message readMessage(const db::Statement& row)
     {
-        return { row.integer(0), row.integer(1), row.integer(2), row.text(3), row.text(4), row.optionalText(5) };
+        return { row.integer(0), row.integer(1), row.integer(2), row.text(3), row.text(4), row.optionalText(5),
+            row.optionalText(6) };
     }
 
     Error channelNotFound()
@@ -427,18 +429,32 @@ MessagePage ChatService::messages(Id userId, Id channelId, std::optional<Id> bef
     return page;
 }
 
-PostedMessage ChatService::sendMessage(Id userId, Id channelId, const std::string& content)
+PostedMessage ChatService::sendMessage(
+    Id userId, Id channelId, const std::string& content, std::optional<std::string> clientId)
 {
     auto lock = _db.lock();
     Channel channel = readableChannel(userId, channelId);
 
-    Message message { 0, channelId, userId, content, nowIso8601(), std::nullopt };
-    auto insert
-        = _db.prepare("INSERT INTO messages (channel_id, author_id, content, created_at) VALUES (?1, ?2, ?3, ?4)");
+    if (clientId) {
+        auto existing = _db.prepare(
+            std::format("SELECT {} FROM messages WHERE author_id = ?1 AND client_id = ?2", messageColumns));
+        existing.bind(1, userId).bind(2, std::string_view(*clientId));
+        if (existing.step()) {
+            Message message = readMessage(existing);
+            if (message.channelId != channelId)
+                throw Error(ErrorCode::BadRequest, "clientId is already used in another channel");
+            return { std::move(message), std::move(channel.memberIds), true };
+        }
+    }
+
+    Message message { 0, channelId, userId, content, nowIso8601(), std::nullopt, clientId };
+    auto insert = _db.prepare("INSERT INTO messages (channel_id, author_id, content, created_at, client_id) "
+                              "VALUES (?1, ?2, ?3, ?4, ?5)");
     insert.bind(1, channelId)
         .bind(2, userId)
         .bind(3, std::string_view(content))
-        .bind(4, std::string_view(message.createdAt));
+        .bind(4, std::string_view(message.createdAt))
+        .bind(5, clientId);
     insert.run();
     message.id = _db.lastInsertId();
     return { std::move(message), std::move(channel.memberIds) };

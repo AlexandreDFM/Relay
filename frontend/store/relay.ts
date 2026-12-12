@@ -6,9 +6,20 @@ import { RelayError, type Channel, type Message } from "@/lib/protocol";
 import { RelayClient, type ConnectionState } from "@/lib/relayClient";
 import { clearSession, loadSession, saveSession } from "@/lib/storage";
 
-import { applyEvent, byId, emptyData, mergeMessages, upsertMessage, type DataState } from "./reducers";
+import {
+    applyEvent,
+    byId,
+    emptyData,
+    mergeMessages,
+    upsertMessage,
+    withoutOutgoing,
+    type DataState,
+    type OutgoingMessage,
+} from "./reducers";
 
 export const PAGE_SIZE = 50;
+/** Delay before sending again a message that got no reply while the connection stayed open. */
+const RETRY_DELAY_MS = 3000;
 
 interface RelayState extends DataState {
     serverUrl: string;
@@ -27,7 +38,17 @@ interface RelayState extends DataState {
     loadMessages: (channelId: number) => Promise<void>;
     /** Loads the page before the oldest loaded message. */
     loadOlderMessages: (channelId: number) => Promise<void>;
-    sendMessage: (channelId: number, content: string) => Promise<Message>;
+    /**
+     * Queues a message and sends it as soon as possible: it shows in the outbox until the server
+     * confirms it, and waits for the connection when offline.
+     */
+    sendMessage: (channelId: number, content: string) => void;
+    /** Sends again a message the server refused. */
+    retryMessage: (channelId: number, clientId: string) => void;
+    /** Removes a message from the outbox without sending it. */
+    discardMessage: (channelId: number, clientId: string) => void;
+    /** Sends every queued message (called when the connection opens). */
+    flushOutbox: () => void;
     editMessage: (messageId: number, content: string) => Promise<Message>;
     deleteMessage: (channelId: number, messageId: number) => Promise<void>;
     /** Opens (or creates) the direct conversation with a user and returns its channel. */
@@ -39,6 +60,60 @@ interface RelayState extends DataState {
 /** Session token of the current session, kept in memory to resume after a reconnection. */
 let token: string | null = null;
 const olderLoads = new Set<number>();
+/** Client ids of the messages being sent right now. */
+const inFlight = new Set<string>();
+
+function newClientId(): string {
+    const random = Math.random().toString(36).slice(2, 10);
+    return `m-${Date.now().toString(36)}-${random}`;
+}
+
+function setOutgoing(channelId: number, clientId: string, change: Partial<OutgoingMessage>): void {
+    useRelay.setState((state) => {
+        const list = state.outbox[channelId];
+        if (!list) return {};
+        return {
+            outbox: {
+                ...state.outbox,
+                [channelId]: list.map((m) => (m.clientId === clientId ? { ...m, ...change } : m)),
+            },
+        };
+    });
+}
+
+function isQueued(channelId: number, clientId: string): boolean {
+    return !!useRelay.getState().outbox[channelId]?.some((m) => m.clientId === clientId);
+}
+
+/**
+ * Sends one queued message. Network errors keep it queued: it goes again when the connection
+ * opens, or after a delay if the connection stayed open. The same clientId makes this safe.
+ */
+async function deliver(item: OutgoingMessage): Promise<void> {
+    const { channelId, clientId, content } = item;
+    if (inFlight.has(clientId)) return;
+    inFlight.add(clientId);
+    try {
+        const { message } = await client.request("message.send", { channelId, content, clientId });
+        useRelay.setState((state) => ({
+            outbox: withoutOutgoing(state.outbox, channelId, clientId),
+            messages: { ...state.messages, [channelId]: upsertMessage(state.messages[channelId], message) },
+        }));
+    } catch (error) {
+        const transient = error instanceof RelayError && (error.code === "NETWORK" || error.code === "RATE_LIMITED");
+        if (!transient) {
+            setOutgoing(channelId, clientId, { status: "failed", error: (error as Error).message });
+        } else if (client.connectionState === "open") {
+            setTimeout(() => {
+                const queued = useRelay.getState().outbox[channelId]?.find((m) => m.clientId === clientId);
+                if (queued?.status === "sending") void deliver(queued);
+            }, RETRY_DELAY_MS);
+        }
+        // Otherwise the message waits for the connection: see flushOutbox.
+    } finally {
+        inFlight.delete(clientId);
+    }
+}
 
 const serverUrl = resolveServerUrl();
 
@@ -146,12 +221,34 @@ export const useRelay = create<RelayState>((set, get) => ({
         }
     },
 
-    sendMessage: async (channelId, content) => {
-        const { message } = await client.request("message.send", { channelId, content });
+    sendMessage: (channelId, content) => {
+        const item: OutgoingMessage = {
+            clientId: newClientId(),
+            channelId,
+            content,
+            createdAt: new Date().toISOString(),
+            status: "sending",
+        };
         set((state) => ({
-            messages: { ...state.messages, [channelId]: upsertMessage(state.messages[channelId], message) },
+            outbox: { ...state.outbox, [channelId]: [...(state.outbox[channelId] ?? []), item] },
         }));
-        return message;
+        void deliver(item);
+    },
+
+    retryMessage: (channelId, clientId) => {
+        if (!isQueued(channelId, clientId)) return;
+        setOutgoing(channelId, clientId, { status: "sending", error: undefined });
+        const item = get().outbox[channelId]?.find((m) => m.clientId === clientId);
+        if (item) void deliver(item);
+    },
+
+    discardMessage: (channelId, clientId) => {
+        set((state) => ({ outbox: withoutOutgoing(state.outbox, channelId, clientId) }));
+    },
+
+    flushOutbox: () => {
+        for (const list of Object.values(get().outbox))
+            for (const item of list) if (item.status === "sending") void deliver(item);
     },
 
     editMessage: async (messageId, content) => {
@@ -199,11 +296,13 @@ export const useRelay = create<RelayState>((set, get) => ({
 
 client.onStateChange((connection) => {
     useRelay.setState({ connection });
-    if (connection === "open" && useRelay.getState().user)
+    if (connection === "open" && useRelay.getState().user) {
+        useRelay.getState().flushOutbox();
         void useRelay
             .getState()
             .refresh()
             .catch(() => {});
+    }
 });
 
 client.onEvent((event) => {

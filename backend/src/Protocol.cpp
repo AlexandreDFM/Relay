@@ -227,4 +227,16 @@ std::string validateMessage(std::string_view text)
     return std::string(text);
 }
 
+std::string validateClientId(std::string_view text)
+{
+    const bool valid
+        = !text.empty() && text.size() <= limits::maxClientId && std::all_of(text.begin(), text.end(), [](char c) {
+              return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+          });
+    if (!valid)
+        throw Error(ErrorCode::BadRequest,
+            std::format("'clientId' must be 1 to {} letters, digits, '-' or '_'", limits::maxClientId));
+    return std::string(text);
+}
+
 } // namespace relay

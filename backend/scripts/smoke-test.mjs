@@ -139,6 +139,17 @@ async function main() {
         "Bob's other device receives it too",
     );
 
+    // Sent again after a lost reply: same message, no second event.
+    const first = await bob.request("message.send", { channelId: general.id, content: "once", clientId: "smoke-1" });
+    const retry = await bob.request("message.send", { channelId: general.id, content: "once", clientId: "smoke-1" });
+    check(first.ok && retry.ok && retry.data.message.id === first.data.message.id, "a message sent again is stored once");
+    await bill.waitEvent((e) => e.event === "message.created" && e.data.message.id === first.data.message.id);
+    check(
+        bill.events.filter((e) => e.event === "message.created" && e.data.message.clientId === "smoke-1").length === 1,
+        "a message sent again is announced once",
+    );
+    check(code(await bob.request("message.send", { channelId: general.id, content: "x", clientId: "a b" })) === "BAD_REQUEST", "invalid clientId refused");
+
     const edited = await bob.request("message.edit", { messageId: sent.data.message.id, content: "edited" });
     check(edited.ok && edited.data.message.editedAt !== null, "Bob edits his message");
     check(code(await bill.request("message.edit", { messageId: sent.data.message.id, content: "x" })) === "FORBIDDEN", "Bill cannot edit it");
