@@ -1,14 +1,6 @@
 import { Link } from "expo-router";
 import { useRef, useState } from "react";
-import {
-    Image,
-    KeyboardAvoidingView,
-    ScrollView,
-    Switch,
-    Text,
-    View,
-    type TextInputInstance,
-} from "react-native";
+import { Image, KeyboardAvoidingView, ScrollView, Switch, Text, View, type TextInputInstance } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { ConnectionBanner } from "@/components/ConnectionBanner";
