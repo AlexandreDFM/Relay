@@ -1,6 +1,7 @@
 import { useFocusEffect } from "expo-router";
+import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
 
 import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { useColors } from "@/components/theme";
@@ -252,14 +253,20 @@ function DeleteSection() {
 }
 
 export default function AccountScreen() {
+    const headerHeight = useHeaderHeight();
     return (
-        <View className="flex-1 bg-white dark:bg-slate-900">
+        // The password fields must stay above the keyboard (Android 15+ no longer shrinks the window).
+        <KeyboardAvoidingView
+            className="flex-1 bg-white dark:bg-slate-900"
+            behavior="padding"
+            keyboardVerticalOffset={headerHeight}
+        >
             <ConnectionBanner />
             <ScrollView contentContainerClassName="pb-10" keyboardShouldPersistTaps="handled">
                 <PasswordSection />
                 <SessionsSection />
                 <DeleteSection />
             </ScrollView>
-        </View>
+        </KeyboardAvoidingView>
     );
 }
