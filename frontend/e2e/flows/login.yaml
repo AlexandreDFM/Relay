@@ -39,11 +39,16 @@ appId: dev.relay.app
           enabled: true
 - tapOn:
     id: auth.submit
-# iOS offers to save the password after the first login; the sheet hides the app.
+# iOS offers to save the password after the first login; the sheet hides the app. It can take
+# several seconds to appear on a slow machine: wait for it before dismissing it.
 - runFlow:
     when:
       platform: iOS
     commands:
+      - extendedWaitUntil:
+          visible: Not Now
+          timeout: 15000
+          optional: true
       - tapOn:
           text: Not Now
           optional: true
