@@ -212,10 +212,39 @@ async function main() {
     check(code(await revoked.request("auth.resume", { token: bobLogin.data.token })) === "UNAUTHORIZED", "revoked token refused");
     revoked.close();
 
+    // ---- Account: sessions, password change and deletion close the other devices ----
+    const carol = await new Client("carol").connect();
+    const carolPhone = await new Client("carol-phone").connect();
+    const carolName = `Carol${Date.now() % 100000}`;
+    check((await carol.request("auth.register", { name: carolName, password: "carol password" })).ok, "Carol registers");
+    await carol.request("auth.login", { name: carolName, password: "carol password", device: "laptop" });
+    const phoneLogin = await carolPhone.request("auth.login", { name: carolName, password: "carol password", device: "phone" });
+    const sessions = await carol.request("session.list");
+    check(
+        sessions.ok && sessions.data.sessions.length === 2 && sessions.data.sessions.filter((x) => x.current).length === 1,
+        "sessions listed, the current one marked",
+    );
+    const phoneClosed = new Promise((resolve) => carolPhone.ws.addEventListener("close", () => resolve(true)));
+    check(
+        code(await carol.request("auth.password", { currentPassword: "wrong password", newPassword: "carol new password" })) === "UNAUTHORIZED",
+        "password change needs the current password",
+    );
+    check((await carol.request("auth.password", { currentPassword: "carol password", newPassword: "carol new password" })).ok, "password changed");
+    check(await Promise.race([phoneClosed, new Promise((r) => setTimeout(() => r(false), 2000))]), "the other device is disconnected");
+    const phoneAgain = await new Client("carol-phone-2").connect();
+    check(code(await phoneAgain.request("auth.resume", { token: phoneLogin.data.token })) === "UNAUTHORIZED", "its session is revoked");
+    phoneAgain.close();
+
+    check(code(await carol.request("auth.delete", { password: "carol password" })) === "UNAUTHORIZED", "deletion needs the password");
+    check((await carol.request("auth.delete", { password: "carol new password" })).ok, "account deleted");
+    check(code(await carol.request("server.list")) === "UNAUTHORIZED", "the deleting connection is signed out");
+    check((await bob.waitEvent((e) => e.event === "user.deleted")) !== null, "others are told");
+    carol.close();
+
     // ---- Fuzz: random requests from a fresh session, the server must keep answering ----
-    const types = ["server.list", "server.create", "server.delete", "invite.create", "invite.accept", "channel.list",
+    const types = ["session.list", "session.revoke", "server.list", "server.create", "server.delete", "invite.create", "invite.accept", "channel.list",
         "channel.create", "channel.delete", "dm.open", "message.list", "message.send", "message.edit", "message.delete", "user.list", "x"];
-    const keys = ["serverId", "channelId", "messageId", "name", "content", "code", "before", "limit", "userIds", "maxUses"];
+    const keys = ["sessionId", "serverId", "channelId", "messageId", "name", "content", "code", "before", "limit", "userIds", "maxUses"];
     const values = () => [0, 1, -1, 2 ** 63, 1.5, "", "x".repeat(70), null, [], [1, 2], {}, true][Math.floor(Math.random() * 12)];
     const deadline = Date.now() + fuzzSeconds * 1000;
     let sentFrames = 0;

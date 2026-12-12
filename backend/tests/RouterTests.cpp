@@ -108,6 +108,24 @@ TEST_CASE("authentication attempts are rate limited by address")
     CHECK(errorCode(h.call(elsewhere, "auth.login", { { "name", "x" }, { "password", "y" } })) == "UNAUTHORIZED");
 }
 
+TEST_CASE("password checks of a signed-in user are rate limited by account")
+{
+    Harness h;
+    Id alice = h.auth.registerUser("Alice", "long password").id;
+    SessionState session;
+    session.remoteAddress = "203.0.113.7";
+    session.userId = alice;
+    std::string last;
+    for (int i = 0; i < 6; ++i)
+        last = errorCode(h.call(session, "auth.delete", { { "password", "wrong password" } }));
+    CHECK(last == "RATE_LIMITED");
+
+    // The address keeps its own budget for logging in.
+    SessionState signedOut;
+    signedOut.remoteAddress = "203.0.113.7";
+    CHECK(errorCode(h.call(signedOut, "auth.login", { { "name", "Alice" }, { "password", "long password" } })) == "OK");
+}
+
 TEST_CASE("a session sending too fast is slowed down")
 {
     Harness h;

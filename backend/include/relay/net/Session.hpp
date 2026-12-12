@@ -10,6 +10,7 @@
 #include <boost/beast/websocket.hpp>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace relay {
@@ -40,6 +41,8 @@ public:
 
     /// Authenticated user id, or -1.
     Id userId() const { return _userId.load(); }
+    /// Hash of the session token in use, or empty. Thread-safe.
+    std::string tokenHash() const;
 
 private:
     void onRequest(boost::beast::error_code ec, std::size_t bytes);
@@ -61,6 +64,8 @@ private:
     std::deque<std::string> _queue;
     SessionState _state;
     std::atomic<Id> _userId { -1 };
+    mutable std::mutex _tokenMutex;
+    std::string _tokenHash; ///< copy of _state.tokenHash, readable from other threads
     bool _open = false;
     bool _closing = false;
     bool _finished = false;

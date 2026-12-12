@@ -1,0 +1,53 @@
+# Account screen: signed-in devices, password change, and deletion refused while Bob owns a server.
+appId: dev.relay.app
+---
+# On iOS the keyboard of the previous flow covers the tab bar: scrolling the conversation closes it.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%, 35%
+          end: 50%, 55%
+      - waitForAnimationToEnd
+- tapOn:
+    id: tab.settings
+- tapOn:
+    id: settings.account
+- extendedWaitUntil:
+    visible:
+      id: account.session.current
+    timeout: 10000
+- takeScreenshot: screenshots/08-account
+
+- tapOn:
+    id: account.current-password
+- inputText: pass
+- tapOn:
+    id: account.new-password
+- inputText: bob new password
+- tapOn:
+    id: account.confirm-password
+- inputText: bob new password
+- tapOn:
+    id: account.change-password
+- extendedWaitUntil:
+    visible: "Password changed.*"
+    timeout: 10000
+- assertNotVisible: "Too many attempts.*"
+
+- scrollUntilVisible:
+    element:
+      id: account.delete-password
+- tapOn:
+    id: account.delete-password
+- inputText: bob new password
+- tapOn:
+    id: account.delete
+- assertVisible: "Delete your account for good?"
+- tapOn:
+    id: confirm-dialog.confirm
+- extendedWaitUntil:
+    visible: "Delete the servers you own first"
+    timeout: 10000
+- takeScreenshot: screenshots/09-account-delete-refused

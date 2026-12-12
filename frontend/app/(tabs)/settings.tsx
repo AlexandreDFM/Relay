@@ -1,3 +1,4 @@
+import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, Text, View } from "react-native";
 
@@ -93,6 +94,13 @@ export default function SettingsScreen() {
                 <Text className="mx-4 mb-4 text-slate-700 dark:text-slate-300">
                     {t("settings.signedInAs", { name: user?.name ?? "" })}
                 </Text>
+                <Button
+                    testID="settings.account"
+                    className="mx-4 mb-3"
+                    variant="secondary"
+                    title={t("settings.manageAccount")}
+                    onPress={() => router.push("/account")}
+                />
                 <Button
                     className="mx-4"
                     variant="danger"

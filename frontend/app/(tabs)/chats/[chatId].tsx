@@ -260,7 +260,7 @@ export default function ChatScreen() {
                         <View className={`my-1 max-w-[80%] ${mine ? "self-end" : "self-start"}`}>
                             {showAuthors && !mine ? (
                                 <Text className="mb-0.5 ml-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                                    {users[item.authorId]?.name ?? `#${item.authorId}`}
+                                    {users[item.authorId]?.name ?? t("common.deletedUser")}
                                 </Text>
                             ) : null}
                             <Pressable

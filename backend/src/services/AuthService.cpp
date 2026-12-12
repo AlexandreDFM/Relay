@@ -17,6 +17,9 @@ namespace {
     {
         return { ErrorCode::Unauthorized, "session expired or revoked" };
     }
+
+    /// Public id of a session: enough of its token hash to be unique, and useless to log in.
+    constexpr std::size_t sessionIdLength = 16;
 } // namespace
 
 AuthService::AuthService(db::Database& db, crypto::PasswordParams params, std::chrono::seconds sessionTtl)
@@ -127,6 +130,113 @@ void AuthService::logout(std::string_view tokenHash)
     auto remove = _db.prepare("DELETE FROM sessions WHERE token_hash = ?1");
     remove.bind(1, tokenHash);
     remove.run();
+}
+
+void AuthService::checkPassword(Id userId, std::string_view password)
+{
+    std::string hash;
+    {
+        auto lock = _db.lock();
+        auto query = _db.prepare("SELECT password_hash FROM users WHERE id = ?1 AND deleted_at IS NULL");
+        query.bind(1, userId);
+        if (query.step())
+            hash = query.text(0);
+    }
+    // Slow on purpose: outside the database lock.
+    if (hash.empty() || !crypto::verifyPassword(hash, password))
+        throw Error(ErrorCode::Unauthorized, "wrong password");
+}
+
+std::vector<std::string> AuthService::changePassword(
+    Id userId, std::string_view currentTokenHash, std::string_view currentPassword, std::string_view newPassword)
+{
+    checkPassword(userId, currentPassword);
+    const std::string hash = crypto::hashPassword(newPassword, _params);
+
+    auto lock = _db.lock();
+    std::vector<std::string> revoked;
+    _db.transaction([&] {
+        auto others = _db.prepare("SELECT token_hash FROM sessions WHERE user_id = ?1 AND token_hash != ?2");
+        others.bind(1, userId).bind(2, currentTokenHash);
+        while (others.step())
+            revoked.push_back(others.text(0));
+
+        auto update = _db.prepare("UPDATE users SET password_hash = ?2 WHERE id = ?1");
+        update.bind(1, userId).bind(2, std::string_view(hash));
+        update.run();
+        auto remove = _db.prepare("DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2");
+        remove.bind(1, userId).bind(2, currentTokenHash);
+        remove.run();
+    });
+    return revoked;
+}
+
+std::vector<std::string> AuthService::deleteAccount(Id userId, std::string_view password)
+{
+    checkPassword(userId, password);
+
+    auto lock = _db.lock();
+    auto owned = _db.prepare("SELECT 1 FROM servers WHERE owner_id = ?1");
+    owned.bind(1, userId);
+    if (owned.step())
+        throw Error(ErrorCode::Conflict, "delete your servers before deleting your account");
+
+    std::vector<std::string> revoked;
+    const std::string now = nowIso8601();
+    _db.transaction([&] {
+        auto open = _db.prepare("SELECT token_hash FROM sessions WHERE user_id = ?1");
+        open.bind(1, userId);
+        while (open.step())
+            revoked.push_back(open.text(0));
+
+        // The row stays, so that messages keep their author id; the name is freed.
+        auto update = _db.prepare(
+            "UPDATE users SET deleted_at = ?2, name = 'deleted-' || id, password_hash = '', display_name = NULL, "
+            "avatar_url = NULL, status_text = NULL WHERE id = ?1");
+        update.bind(1, userId).bind(2, std::string_view(now));
+        update.run();
+        for (const char* sql : { "DELETE FROM sessions WHERE user_id = ?1",
+                 "DELETE FROM server_members WHERE user_id = ?1", "DELETE FROM channel_members WHERE user_id = ?1" }) {
+            auto remove = _db.prepare(sql);
+            remove.bind(1, userId);
+            remove.run();
+        }
+    });
+    return revoked;
+}
+
+std::vector<SessionInfo> AuthService::sessions(Id userId)
+{
+    auto lock = _db.lock();
+    auto query = _db.prepare("SELECT token_hash, device, created_at, last_seen_at FROM sessions "
+                             "WHERE user_id = ?1 AND expires_at > ?2 ORDER BY last_seen_at DESC");
+    const std::string now = nowIso8601();
+    query.bind(1, userId).bind(2, std::string_view(now));
+    std::vector<SessionInfo> sessions;
+    while (query.step()) {
+        std::string tokenHash = query.text(0);
+        sessions.push_back(
+            { tokenHash.substr(0, sessionIdLength), tokenHash, query.optionalText(1), query.text(2), query.text(3) });
+    }
+    return sessions;
+}
+
+std::string AuthService::revokeSession(Id userId, std::string_view sessionId)
+{
+    auto lock = _db.lock();
+    if (sessionId.size() == sessionIdLength) {
+        auto query
+            = _db.prepare("SELECT token_hash FROM sessions WHERE user_id = ?1 AND substr(token_hash, 1, ?3) = ?2");
+        query.bind(1, userId).bind(2, sessionId).bind(3, static_cast<std::int64_t>(sessionIdLength));
+        if (query.step()) {
+            std::string tokenHash = query.text(0);
+            auto remove = _db.prepare("DELETE FROM sessions WHERE token_hash = ?1");
+            remove.bind(1, std::string_view(tokenHash));
+            remove.run();
+            return tokenHash;
+        }
+    }
+    throw Error(ErrorCode::NotFound, "session not found");
 }
 
 std::vector<User> AuthService::users()

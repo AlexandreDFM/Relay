@@ -159,8 +159,19 @@ void Session::onHandled(RouteResult result)
     doRead();
 }
 
+std::string Session::tokenHash() const
+{
+    std::lock_guard lock(_tokenMutex);
+    return _tokenHash;
+}
+
 void Session::updatePresence()
 {
+    {
+        std::lock_guard lock(_tokenMutex);
+        _tokenHash = _state.tokenHash;
+    }
+
     const Id userId = _state.userId.value_or(-1);
     const Id previous = _userId.exchange(userId);
     if (previous == userId)

@@ -216,6 +216,10 @@ export function applyEvent(state: DataState, event: RelayEvent): { patch: Partia
             return { patch, refresh: false };
         }
 
+        case "user.deleted":
+            // Servers and channels lose a member: reload them.
+            return { patch: { users: omit(state.users, event.data.userId) }, refresh: true };
+
         case "user.created":
             return { patch: { users: { ...state.users, [event.data.user.id]: event.data.user } }, refresh: false };
 

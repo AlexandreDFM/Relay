@@ -83,6 +83,10 @@ export default function RootLayout() {
                         options={{ presentation: "modal", headerShown: true, title: t("notifications.title") }}
                     />
                     <Stack.Screen
+                        name="account"
+                        options={{ headerShown: true, title: t("account.title"), headerBackTitle: t("tabs.settings") }}
+                    />
+                    <Stack.Screen
                         name="help"
                         options={{ presentation: "modal", headerShown: true, title: t("help.title") }}
                     />

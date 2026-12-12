@@ -11,6 +11,7 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - Protocol v2 (`docs/protocol.md`): string request types (`auth.login`, `message.send`, …), request ids echoed in replies, typed error codes and events. Version 1.1 is no longer accepted.
 - SQLite storage with migrations compiled into the server; JSON data from version 1 (or the demo seed) is imported into an empty database.
 - Argon2id password hashing and session tokens (stored hashed, sliding expiry, revoked on logout); the client stores the token instead of the password.
+- Account screen: change the password (other devices are signed out), list and sign out devices, delete the account (messages stay, shown as from a deleted user). Protocol: `auth.password`, `auth.delete`, `session.list`, `session.revoke`, `user.deleted`; signed-in password checks are rate-limited per account.
 - Roles (owner, admin, member), invite codes with optional expiry and use limit, direct messages, channel kinds.
 - Paginated message history (`before` cursor) and message deletion, with confirmation in the client.
 - Rate limiting per connection and on login and registration per IP address (`RELAY_TRUST_PROXY` behind a proxy).

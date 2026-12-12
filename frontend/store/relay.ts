@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import { create } from "zustand";
 
 import { resolveServerUrl } from "@/lib/config";
-import { RelayError, type Channel, type Message } from "@/lib/protocol";
+import { RelayError, type Channel, type Message, type Session } from "@/lib/protocol";
 import { RelayClient, type ConnectionState } from "@/lib/relayClient";
 import { clearSession, loadSession, saveSession } from "@/lib/storage";
 
@@ -33,6 +33,13 @@ interface RelayState extends DataState {
     login: (name: string, password: string, remember: boolean) => Promise<void>;
     register: (name: string, password: string, remember: boolean) => Promise<void>;
     logout: () => Promise<void>;
+    /** Changes the password; the server signs the other devices out. */
+    changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+    /** Deletes the account, then forgets the session here. */
+    deleteAccount: (password: string) => Promise<void>;
+    listSessions: () => Promise<Session[]>;
+    /** Signs a device out (this one included). */
+    revokeSession: (session: Session) => Promise<void>;
     refresh: () => Promise<void>;
     /** Loads the latest page of a channel (replaces what was loaded). */
     loadMessages: (channelId: number) => Promise<void>;
@@ -117,6 +124,13 @@ async function deliver(item: OutgoingMessage): Promise<void> {
 
 const serverUrl = resolveServerUrl();
 
+/** Forgets the session on this device (the server already ended it). */
+async function forgetSession(): Promise<void> {
+    token = null;
+    await clearSession();
+    useRelay.setState({ ...emptyData });
+}
+
 export const client = new RelayClient({
     url: serverUrl,
     onConnected: async (send) => {
@@ -175,9 +189,23 @@ export const useRelay = create<RelayState>((set, get) => ({
         } catch {
             // Offline: the token stays valid until it expires, but it is forgotten here.
         }
-        token = null;
-        await clearSession();
-        set({ ...emptyData });
+        await forgetSession();
+    },
+
+    changePassword: async (currentPassword, newPassword) => {
+        await client.request("auth.password", { currentPassword, newPassword });
+    },
+
+    deleteAccount: async (password) => {
+        await client.request("auth.delete", { password });
+        await forgetSession();
+    },
+
+    listSessions: async () => (await client.request("session.list", {})).sessions,
+
+    revokeSession: async (session) => {
+        await client.request("session.revoke", { sessionId: session.id });
+        if (session.current) await forgetSession();
     },
 
     refresh: async () => {
