@@ -1,15 +1,7 @@
 # Servers: a wrong invite code; create a server, invite, add a channel, delete it; change a role.
 appId: dev.relay.app
 ---
-# On iOS the keyboard of the previous flow covers the tab bar: scrolling the conversation closes it.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - swipe:
-          start: 50%, 35%
-          end: 50%, 55%
-      - waitForAnimationToEnd
+- runFlow: relaunch.yaml
 - tapOn:
     id: tab.chats
 - tapOn:

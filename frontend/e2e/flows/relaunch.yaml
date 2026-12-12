@@ -1,0 +1,12 @@
+# Restarts the app, signed in, on Home: a flow then starts the same way whatever screen, dialog
+# or keyboard the previous flow left open. Run from the other flows, not from relay.yaml.
+appId: dev.relay.app
+---
+- stopApp
+- launchApp:
+    arguments:
+      AppleLanguages: "(en)"
+      AppleLocale: en_US
+- extendedWaitUntil:
+    visible: "(?i)online · .*"
+    timeout: 20000
