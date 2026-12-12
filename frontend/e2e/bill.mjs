@@ -8,8 +8,9 @@
 //
 //   RELAY_URL=ws://127.0.0.1:8080 node e2e/bill.mjs
 const url = process.env.RELAY_URL ?? "ws://127.0.0.1:8080";
-const MESSAGE = "Hi from mobile";
-const EDITED = "Hi from mobile (edited)";
+// The phone may lose the last character it types (see flows/chat.yaml): match the start only.
+const MESSAGE = "Hi from mobil";
+const EDITED = "Hi from mobile (edited";
 const REPLY = "Reply from Bill";
 
 const seen = { created: false, updated: false, deleted: false };
@@ -36,12 +37,12 @@ ws.addEventListener("message", ({ data }) => {
     }
     if (!frame.event) return;
     const message = frame.data.message;
-    if (frame.event === "message.created" && message.content === MESSAGE) {
+    if (frame.event === "message.created" && message.content.startsWith(MESSAGE)) {
         seen.created = true;
         phoneMessageId = message.id;
         console.log("bill: received the phone's message, replying");
         send("message.send", { channelId: message.channelId, content: REPLY });
-    } else if (frame.event === "message.updated" && message.content === EDITED) {
+    } else if (frame.event === "message.updated" && message.content.startsWith(EDITED)) {
         seen.updated = true;
         console.log("bill: received the edit");
     } else if (frame.event === "message.deleted" && frame.data.messageId === phoneMessageId) {

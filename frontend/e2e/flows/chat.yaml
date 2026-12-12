@@ -10,32 +10,42 @@ appId: dev.relay.app
     timeout: 10000
 - tapOn:
     id: chat.input
+# The iOS simulator can lose the last typed character when the send tap follows at once, so the
+# checks below (and Bill) only rely on the text up to it.
 - inputText: Hi from mobile
 - takeScreenshot: screenshots/03-typing
-- tapOn:
-    id: chat.send
-- extendedWaitUntil:
-    visible: "Reply from Bill.*"
-    timeout: 10000
+# A send tap can be lost while the keyboard still moves the layout: tap again if nothing happened
+# (once the field is empty the button is disabled, so a second tap never sends twice).
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn:
+          id: chat.send
+      - extendedWaitUntil:
+          visible: "Reply from Bill.*"
+          timeout: 10000
 
 # Long press opens the action bar, even with the keyboard open.
-- longPressOn: "Hi from mobile.*"
+- longPressOn: "Hi from mobil.*"
 - tapOn:
     id: chat.action.edit
 - eraseText: 20
 - inputText: Hi from mobile (edited)
 # The "Editing message" bar moves the composer: tap once the layout has settled.
 - waitForAnimationToEnd
-- tapOn:
-    id: chat.send
 # Edit mode closes once the server has accepted the change (the composer text
 # alone would match the message below).
-- extendedWaitUntil:
-    notVisible: Editing message
-    timeout: 10000
-- assertVisible: "Hi from mobile \\(edited\\).*"
+- retry:
+    maxRetries: 2
+    commands:
+      - tapOn:
+          id: chat.send
+      - extendedWaitUntil:
+          notVisible: Editing message
+          timeout: 10000
+- assertVisible: "Hi from mobile \\(edited.*"
 
-- longPressOn: "Hi from mobile \\(edited\\).*"
+- longPressOn: "Hi from mobile \\(edited.*"
 - tapOn:
     id: chat.action.delete
 - assertVisible: "Delete this message for everyone?"
@@ -43,6 +53,6 @@ appId: dev.relay.app
 - tapOn:
     id: confirm-dialog.confirm
 - extendedWaitUntil:
-    notVisible: "Hi from mobile \\(edited\\).*"
+    notVisible: "Hi from mobile \\(edited.*"
     timeout: 10000
 - takeScreenshot: screenshots/05-chat

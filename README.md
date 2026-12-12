@@ -130,7 +130,7 @@ GitHub Actions runs on every pull request and on `main`:
 - **Frontend**: type checking, lint, formatting, unit tests and the web export.
 - **Docker**: both images are built; version tags (`v*`) push them to the GitHub Container Registry.
 
-The mobile end-to-end tests ([frontend/e2e/](frontend/e2e/README.md)) are not in CI yet: they need a simulator or an emulator and run locally.
+A nightly workflow (also run by hand, or on pull requests that change it) fuzzes the server for 10 minutes and runs the mobile end-to-end tests ([frontend/e2e/](frontend/e2e/README.md)) on an Android emulator and an iOS simulator. It is not a required check.
 
 ## Roadmap
 

@@ -25,16 +25,30 @@ appId: dev.relay.app
       - waitForAnimationToEnd
       - eraseText: 10
       - inputText: pass
+      # On a small screen the on-screen keyboard (Android emulators in CI have no hardware
+      # keyboard) covers the button. hideKeyboard would press Back, which closes the app: tap
+      # outside the fields instead.
+      - runFlow:
+          when:
+            platform: Android
+          commands:
+            - tapOn: "Real-time messaging"
+            - waitForAnimationToEnd
       - assertVisible:
           id: auth.submit
           enabled: true
 - tapOn:
     id: auth.submit
-# iOS offers to save the password after the first login; the sheet hides the app.
+# iOS offers to save the password after the first login; the sheet hides the app. It can take
+# several seconds to appear on a slow machine: wait for it before dismissing it.
 - runFlow:
     when:
       platform: iOS
     commands:
+      - extendedWaitUntil:
+          visible: Not Now
+          timeout: 15000
+          optional: true
       - tapOn:
           text: Not Now
           optional: true
