@@ -1,3 +1,4 @@
+import type { StoredOutbox } from "@/lib/outboxStorage";
 import { FakeSocket } from "@/test-support/FakeSocket";
 
 jest.mock("@/lib/config", () => ({ resolveServerUrl: () => "ws://test" }));
@@ -5,6 +6,17 @@ jest.mock("@/lib/storage", () => ({
     loadSession: async () => ({ token: "token", user: { id: 1, name: "Bob", online: true } }),
     saveSession: async () => {},
     clearSession: async () => {},
+}));
+/** The saved outbox, as the device keeps it between launches. */
+const mockDisk: { outbox: StoredOutbox | null } = { outbox: null };
+jest.mock("@/lib/outboxStorage", () => ({
+    loadOutbox: async () => mockDisk.outbox,
+    saveOutbox: async (stored: StoredOutbox) => {
+        mockDisk.outbox = JSON.parse(JSON.stringify(stored));
+    },
+    clearOutbox: async () => {
+        mockDisk.outbox = null;
+    },
 }));
 
 const me = { id: 1, name: "Bob", online: true };
@@ -29,13 +41,19 @@ function stored(clientId: string, id = 10) {
 
 let relay: typeof import("../relay");
 
-beforeEach(async () => {
+/** Starts the app, as a new launch would. */
+async function launch(): Promise<void> {
     FakeSocket.instances = [];
     (globalThis as { WebSocket: unknown }).WebSocket = FakeSocket;
     jest.isolateModules(() => {
         relay = require("../relay");
     });
     await relay.useRelay.getState().hydrate();
+}
+
+beforeEach(async () => {
+    mockDisk.outbox = null;
+    await launch();
 });
 
 afterEach(() => relay.client.stop());
@@ -118,5 +136,46 @@ describe("outbox", () => {
         await flush();
         relay.useRelay.getState().discardMessage(7, failed.clientId);
         expect(relay.useRelay.getState().outbox[7]).toBeUndefined();
+    });
+
+    it("keeps a queued message after the app is closed, and sends it on the next launch", async () => {
+        relay.useRelay.getState().sendMessage(7, "hi");
+        const [queued] = relay.useRelay.getState().outbox[7];
+        expect(mockDisk.outbox).toEqual({ userId: 1, outbox: { 7: [queued] } });
+
+        relay.client.stop();
+        await launch();
+        expect(relay.useRelay.getState().outbox[7]).toEqual([queued]);
+
+        const socket = await connect();
+        const [sent] = requests(socket, "message.send");
+        expect(sent.payload.clientId).toBe(queued.clientId);
+        socket.reply(sent.id, { message: stored(queued.clientId) });
+        await flush();
+        expect(mockDisk.outbox).toEqual({ userId: 1, outbox: {} });
+    });
+
+    it("forgets the saved outbox on logout", async () => {
+        const socket = await connect();
+        relay.useRelay.getState().sendMessage(7, "hi");
+        expect(mockDisk.outbox?.outbox[7]).toHaveLength(1);
+
+        const done = relay.useRelay.getState().logout();
+        await flush();
+        socket.reply(requests(socket, "auth.logout")[0].id, {});
+        await done;
+        expect(mockDisk.outbox).toBeNull();
+        expect(relay.useRelay.getState().outbox).toEqual({});
+    });
+
+    it("does not give another user's saved outbox, and removes it", async () => {
+        relay.client.stop();
+        mockDisk.outbox = {
+            userId: 2,
+            outbox: { 7: [{ clientId: "c-1", channelId: 7, content: "hi", createdAt: "", status: "sending" }] },
+        };
+        await launch();
+        expect(relay.useRelay.getState().outbox).toEqual({});
+        expect(mockDisk.outbox).toBeNull();
     });
 });
