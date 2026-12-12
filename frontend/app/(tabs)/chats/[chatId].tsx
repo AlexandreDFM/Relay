@@ -156,9 +156,10 @@ export default function ChatScreen() {
     return (
         <KeyboardAvoidingView
             className="flex-1 bg-white dark:bg-slate-900"
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            // The screen starts below the (opaque) header: shift by its real height, not a fixed guess.
-            keyboardVerticalOffset={Platform.OS === "ios" ? headerHeight : 0}
+            // Android 15+ draws edge to edge, so the window no longer shrinks for the keyboard: pad on
+            // both platforms. The screen starts below the (opaque) header: shift by its real height.
+            behavior="padding"
+            keyboardVerticalOffset={headerHeight}
         >
             <Stack.Screen options={{ title }} />
             <ConnectionBanner />

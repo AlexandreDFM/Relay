@@ -3,7 +3,6 @@ import { useRef, useState } from "react";
 import {
     Image,
     KeyboardAvoidingView,
-    Platform,
     ScrollView,
     Switch,
     Text,
@@ -86,7 +85,7 @@ export function AuthForm({ mode }: { mode: "login" | "register" }) {
     return (
         <SafeAreaView className="flex-1 bg-white dark:bg-slate-900">
             <ConnectionBanner />
-            <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined}>
+            <KeyboardAvoidingView className="flex-1" behavior="padding">
                 <ScrollView contentContainerClassName="grow justify-center p-6" keyboardShouldPersistTaps="handled">
                     <View className="w-full max-w-sm self-center">
                         <Image
