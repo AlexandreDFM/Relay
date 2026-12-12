@@ -184,6 +184,26 @@ async function main() {
     check(channel.ok, "owner creates a channel");
     check((await bill.waitEvent((e) => e.event === "channel.created" && e.data.channel.id === channel.data.channel.id)) !== null, "channel event");
 
+    // ---- Members and roles ----
+    check(code(await bill.request("member.setRole", { serverId, userId: 2, role: "admin" })) === "FORBIDDEN", "members cannot give roles");
+    check((await bob.request("member.setRole", { serverId, userId: 1, role: "admin" })).ok, "owner makes Bill an admin");
+    check(
+        (await bill.waitEvent((e) => e.event === "server.member_updated" && e.data.userId === 1 && e.data.role === "admin")) !== null,
+        "role change event",
+    );
+    check(code(await bill.request("member.remove", { serverId, userId: 0 })) === "FORBIDDEN", "an admin cannot remove the owner");
+    check(code(await bob.request("server.leave", { serverId })) === "BAD_REQUEST", "the owner cannot leave");
+    check((await bill.request("server.leave", { serverId })).ok, "Bill leaves the server");
+    check((await bob.waitEvent((e) => e.event === "server.member_left" && e.data.userId === 1)) !== null, "member left event");
+    const back = await bob.request("invite.create", { serverId });
+    await bill.request("invite.accept", { code: back.data.invite.code });
+    check((await bob.request("member.remove", { serverId, userId: 1 })).ok, "owner removes Bill");
+    check(
+        (await bill.waitEvent((e) => e.event === "server.member_left" && e.data.userId === 1)) !== null,
+        "the removed member is told",
+    );
+    await bill.request("invite.accept", { code: (await bob.request("invite.create", { serverId })).data.invite.code });
+
     // ---- Direct messages ----
     const dm = await bob.request("dm.open", { userIds: [2] });
     check(dm.ok && dm.data.channel.kind === "dm", "direct message opened");
@@ -242,9 +262,11 @@ async function main() {
     carol.close();
 
     // ---- Fuzz: random requests from a fresh session, the server must keep answering ----
-    const types = ["session.list", "session.revoke", "server.list", "server.create", "server.delete", "invite.create", "invite.accept", "channel.list",
-        "channel.create", "channel.delete", "dm.open", "message.list", "message.send", "message.edit", "message.delete", "user.list", "x"];
-    const keys = ["sessionId", "serverId", "channelId", "messageId", "name", "content", "code", "before", "limit", "userIds", "maxUses"];
+    const types = ["session.list", "session.revoke", "server.leave", "member.remove", "member.setRole", "server.list", "server.create",
+        "server.delete", "invite.create", "invite.accept", "channel.list", "channel.create", "channel.delete", "dm.open", "message.list",
+        "message.send", "message.edit", "message.delete", "user.list", "x"];
+    const keys = ["sessionId", "userId", "role", "serverId", "channelId", "messageId", "name", "content", "code", "before", "limit", "userIds",
+        "maxUses"];
     const values = () => [0, 1, -1, 2 ** 63, 1.5, "", "x".repeat(70), null, [], [1, 2], {}, true][Math.floor(Math.random() * 12)];
     const deadline = Date.now() + fuzzSeconds * 1000;
     let sentFrames = 0;

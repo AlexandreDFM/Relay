@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Link, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -186,7 +186,33 @@ export default function ChatScreen() {
             behavior="padding"
             keyboardVerticalOffset={headerHeight}
         >
-            <Stack.Screen options={{ title }} />
+            <Stack.Screen
+                options={{
+                    title,
+                    headerRight:
+                        channel.serverId !== null
+                            ? () => (
+                                  <Link
+                                      href={{
+                                          pathname: "/servers/[serverId]",
+                                          params: { serverId: channel.serverId! },
+                                      }}
+                                      asChild
+                                  >
+                                      <Pressable
+                                          testID="chat.server-settings"
+                                          accessibilityRole="button"
+                                          accessibilityLabel={t("servers.settings")}
+                                          hitSlop={8}
+                                          className="px-2"
+                                      >
+                                          <Ionicons name="settings-outline" size={22} color={colors.text} />
+                                      </Pressable>
+                                  </Link>
+                              )
+                            : undefined,
+                }}
+            />
             <ConnectionBanner />
 
             <FlatList

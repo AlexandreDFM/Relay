@@ -96,6 +96,9 @@ export interface Commands {
         data: { invite: Invite };
     };
     "invite.accept": { payload: { code: string }; data: { server: Server; channels: Channel[] } };
+    "server.leave": { payload: { serverId: number }; data: Empty };
+    "member.remove": { payload: { serverId: number; userId: number }; data: Empty };
+    "member.setRole": { payload: { serverId: number; userId: number; role: "admin" | "member" }; data: Empty };
     "channel.list": { payload: Empty; data: { channels: Channel[] } };
     "channel.create": { payload: { serverId: number; name: string }; data: { channel: Channel } };
     "channel.delete": { payload: { channelId: number }; data: Empty };
@@ -123,6 +126,8 @@ export type RelayEvent =
     | { event: "server.created"; data: { server: Server; channels: Channel[] } }
     | { event: "server.deleted"; data: { serverId: number } }
     | { event: "server.member_joined"; data: { serverId: number; userId: number; role: Role } }
+    | { event: "server.member_left"; data: { serverId: number; userId: number } }
+    | { event: "server.member_updated"; data: { serverId: number; userId: number; role: Role } }
     | { event: "channel.created"; data: { channel: Channel } }
     | { event: "channel.deleted"; data: { channelId: number; serverId: number | null } }
     | { event: "message.created" | "message.updated"; data: { message: Message } }

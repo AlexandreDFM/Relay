@@ -1,0 +1,84 @@
+# Servers: a wrong invite code; create a server, invite, add a channel, delete it; change a role.
+appId: dev.relay.app
+---
+# On iOS the keyboard of the previous flow covers the tab bar: scrolling the conversation closes it.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - swipe:
+          start: 50%, 35%
+          end: 50%, 55%
+      - waitForAnimationToEnd
+- tapOn:
+    id: tab.chats
+- tapOn:
+    id: chats.new-server
+
+- tapOn:
+    id: servers.code
+- inputText: nope
+- tapOn: "(?i)join a server"
+- tapOn:
+    id: servers.join
+- extendedWaitUntil:
+    visible: "This invite code is not valid or has expired"
+    timeout: 10000
+
+- tapOn:
+    id: servers.name
+- inputText: Maestro Server
+- tapOn: "(?i)create a server"
+- tapOn:
+    id: servers.create
+# The new server opens on its general channel.
+- extendedWaitUntil:
+    visible: "Maestro Server · #general"
+    timeout: 10000
+- tapOn:
+    id: chat.server-settings
+
+- tapOn:
+    id: servers.create-invite
+- assertVisible: "Invite code: .*"
+- tapOn:
+    id: servers.channel-name
+- inputText: random
+- tapOn: "(?i)channels"
+- tapOn:
+    id: servers.add-channel
+- extendedWaitUntil:
+    visible: "#random"
+    timeout: 10000
+- assertVisible: "Owner"
+- takeScreenshot: screenshots/10-server
+
+- scrollUntilVisible:
+    element:
+      id: servers.delete
+- tapOn:
+    id: servers.delete
+- assertVisible: "Delete Maestro Server, its channels and messages for everyone?"
+- tapOn:
+    id: confirm-dialog.confirm
+- extendedWaitUntil:
+    notVisible: "Maestro Server.*"
+    timeout: 10000
+- assertVisible:
+    id: chats.new-server
+
+# Roles in the demo server, which Bob owns: make Bill an admin, then a plain member again.
+- tapOn: "my BBB Serv · #Super BBB"
+- tapOn:
+    id: chat.server-settings
+- tapOn:
+    id: servers.toggle-admin.Bill
+# Bill is the only admin: the only "Remove admin" button is his.
+- extendedWaitUntil:
+    visible: "Remove admin"
+    timeout: 10000
+- tapOn:
+    id: servers.toggle-admin.Bill
+- extendedWaitUntil:
+    notVisible: "Remove admin"
+    timeout: 10000

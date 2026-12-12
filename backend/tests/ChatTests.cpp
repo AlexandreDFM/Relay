@@ -176,6 +176,41 @@ TEST_CASE("ids are never reused")
     CHECK(world.chat.createServer(world.owner, "B").server.id > first);
 }
 
+TEST_CASE("members leave, are removed and get roles by rank")
+{
+    World world;
+    // Plain variables: clang-analyzer loses track of structured bindings captured by the lambdas below.
+    const auto created = world.server();
+    const Id serverId = created.first;
+    const Id channelId = created.second;
+    Id third = world.auth.registerUser("Third", "long password").id;
+    world.chat.acceptInvite(third, world.chat.createInvite(world.owner, serverId, std::nullopt, std::nullopt).code);
+
+    // Only the owner gives roles, never the owner role, never to the owner.
+    CHECK(throwsCode([&] { world.chat.setRole(world.member, serverId, third, Role::Admin); }, ErrorCode::Forbidden));
+    CHECK(throwsCode([&] { world.chat.setRole(world.owner, serverId, third, Role::Owner); }, ErrorCode::BadRequest));
+    CHECK(throwsCode(
+        [&] { world.chat.setRole(world.owner, serverId, world.owner, Role::Member); }, ErrorCode::BadRequest));
+    auto promoted = world.chat.setRole(world.owner, serverId, world.member, Role::Admin);
+    CHECK(promoted.role == Role::Admin);
+    CHECK(promoted.recipients.size() == 3);
+
+    // An admin removes plain members only, and nobody removes the owner.
+    CHECK(throwsCode([&] { world.chat.removeMember(world.member, serverId, world.owner); }, ErrorCode::Forbidden));
+    CHECK(throwsCode([&] { world.chat.removeMember(world.outsider, serverId, third); }, ErrorCode::NotFound));
+    auto removed = world.chat.removeMember(world.member, serverId, third);
+    CHECK(removed.recipients.size() == 3);
+    CHECK(world.chat.serversOf(third).empty());
+    CHECK(throwsCode([&] { world.chat.sendMessage(third, channelId, "hi"); }, ErrorCode::NotFound));
+    CHECK(throwsCode([&] { world.chat.removeMember(world.owner, serverId, third); }, ErrorCode::NotFound));
+
+    // The owner cannot leave; others can.
+    CHECK(throwsCode([&] { world.chat.leaveServer(world.owner, serverId); }, ErrorCode::BadRequest));
+    world.chat.leaveServer(world.member, serverId);
+    CHECK(world.chat.serversOf(world.member).empty());
+    CHECK(world.chat.serversOf(world.owner).front().members.size() == 1);
+}
+
 TEST_CASE("a message sent again with the same client id is stored once")
 {
     World world;

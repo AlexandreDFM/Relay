@@ -80,6 +80,42 @@ namespace {
         return data;
     }
 
+    void emitMemberLeft(Call& call, MemberChange change)
+    {
+        call.emit(std::move(change.recipients), "server.member_left",
+            { { "serverId", change.serverId }, { "userId", change.userId } });
+    }
+
+    // server.leave {serverId} -> {}
+    json::object leaveServer(Call& call)
+    {
+        emitMemberLeft(call, chat(call).leaveServer(call.userId(), requireId(call.payload(), "serverId")));
+        return {};
+    }
+
+    // member.remove {serverId, userId} -> {}
+    json::object removeMember(Call& call)
+    {
+        const auto& payload = call.payload();
+        emitMemberLeft(
+            call, chat(call).removeMember(call.userId(), requireId(payload, "serverId"), requireId(payload, "userId")));
+        return {};
+    }
+
+    // member.setRole {serverId, userId, role} -> {}
+    json::object setRole(Call& call)
+    {
+        const auto& payload = call.payload();
+        const auto roleName = requireString(payload, "role");
+        if (roleName != "admin" && roleName != "member")
+            throw Error(ErrorCode::BadRequest, R"('role' must be "admin" or "member")");
+        auto change = chat(call).setRole(
+            call.userId(), requireId(payload, "serverId"), requireId(payload, "userId"), parseRole(roleName));
+        call.emit(std::move(change.recipients), "server.member_updated",
+            { { "serverId", change.serverId }, { "userId", change.userId }, { "role", toString(change.role) } });
+        return {};
+    }
+
     // channel.list {} -> {channels}
     json::object listChannels(Call& call)
     {
@@ -177,6 +213,9 @@ void addChatRoutes(Router& router)
     router.add("server.delete", { deleteServer });
     router.add("invite.create", { createInvite });
     router.add("invite.accept", { acceptInvite });
+    router.add("server.leave", { leaveServer });
+    router.add("member.remove", { removeMember });
+    router.add("member.setRole", { setRole });
     router.add("channel.list", { listChannels });
     router.add("channel.create", { createChannel });
     router.add("channel.delete", { deleteChannel });
