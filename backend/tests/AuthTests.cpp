@@ -145,3 +145,27 @@ TEST_CASE("a deleted account cannot log in and frees its name")
 
     CHECK(auth.registerUser("Alice", "long password").id != alice);
 }
+
+TEST_CASE("the profile changes field by field")
+{
+    TestDatabase data;
+    AuthService auth(data.db, testPasswordParams);
+    Id alice = auth.registerUser("Alice", "long password").id;
+
+    User user = auth.updateProfile(alice, { .displayName = "Alice L.", .statusText = "Away" });
+    CHECK(user.displayName == "Alice L.");
+    CHECK(user.statusText == "Away");
+    CHECK_FALSE(user.avatar.has_value());
+
+    // An absent field stays, an empty one is removed; the profile is read back everywhere.
+    auth.updateProfile(
+        alice, { .avatar = "data:image/png;base64,iVBORw0K", .statusText = std::optional<std::string> {} });
+    User stored = auth.user(alice).value_or(User {});
+    CHECK(stored.displayName == "Alice L.");
+    CHECK(stored.avatar == "data:image/png;base64,iVBORw0K");
+    CHECK_FALSE(stored.statusText.has_value());
+    CHECK(auth.login("Alice", "long password", std::nullopt).user.displayName == "Alice L.");
+    CHECK(auth.users().front().avatar == stored.avatar);
+
+    CHECK(throwsCode([&] { auth.updateProfile(alice + 1, {}); }, ErrorCode::NotFound));
+}

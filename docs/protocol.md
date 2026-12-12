@@ -58,7 +58,7 @@ from v1 keep their original local time without a zone (`2024-11-03T21:15:08`).
 
 ```jsonc
 // User
-{ "id": 0, "name": "Bob", "online": true }
+{ "id": 0, "name": "Bob", "displayName": "Bob M.", "avatar": "data:image/jpeg;base64,…", "statusText": null, "online": true }
 
 // Server: members with their role ("owner", "admin" or "member")
 { "id": 0, "name": "my BBB Serv", "ownerId": 0, "createdAt": "…",
@@ -97,6 +97,7 @@ Every command except `auth.register`, `auth.login` and `auth.resume` needs a log
 | `session.list` | — | `sessions` | The user's sessions: `id`, `device`, `createdAt`, `lastSeenAt`, `current`. |
 | `session.revoke` | `sessionId` | — | Revokes one of the user's sessions and closes its connections. Revoking the current one signs this connection out. |
 | `user.list` | — | `users` | Every user, with presence. |
+| `user.update` | `displayName?`, `avatar?`, `statusText?` | `user` | Changes the user's profile. An absent field stays as it is; `null` or an empty string removes it. Display name: 1–32 bytes. Status: 1–128 bytes. Avatar: a base64 data URL of a JPEG, PNG or WebP image, at most 48 KiB. |
 
 A deleted account cannot log in, and its name can be taken again. It leaves its servers and
 conversations; its messages stay, with their `authorId`. Clients show such authors, missing from
@@ -150,6 +151,7 @@ A `clientId` belongs to its author and to one channel.
 |---|---|---|
 | `presence.updated` | `userId`, `online` | Every logged-in session |
 | `user.created` | `user` | Every logged-in session |
+| `user.updated` | `user` | Every logged-in session but the one that made the change |
 | `user.deleted` | `userId` | Every logged-in session |
 | `server.created` | `server`, `channels` | The creator's other sessions |
 | `server.deleted` | `serverId` | Former members |
@@ -199,7 +201,7 @@ should reload its lists.
 | Chats inside or outside servers | Server `text` channels and `dm` channels |
 | Per-chat message ids, whole history loaded | Global message ids, pagination with `before` |
 | Permanent invites per server and per chat | Server invites with optional expiry and use limit |
-| — | `message.delete`, `dm.open`, `user.created`, `clientId` on `message.send`, rate limiting |
+| — | `message.delete`, `dm.open`, `user.created`, `clientId` on `message.send`, rate limiting, profiles (`user.update`) |
 
 On first start, the server imports the v1 JSON files found in `RELAY_DATA_DIR` (or the demo seed)
 into the database: user ids are kept and passwords are hashed.

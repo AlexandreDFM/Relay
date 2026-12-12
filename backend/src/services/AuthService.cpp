@@ -3,14 +3,25 @@
 #include "relay/Protocol.hpp"
 #include "relay/db/Database.hpp"
 
+#include <format>
+
 namespace relay {
 
 namespace {
-    constexpr std::string_view selectUser = "SELECT id, name, created_at FROM users ";
+    /// The columns read by readUser, in order.
+    constexpr std::string_view userColumns = "id, name, created_at, display_name, avatar_url, status_text";
+    /// Number of columns read by readUser: the next column of a query comes after them.
+    constexpr int userColumnCount = 6;
+    const std::string selectUser = std::format("SELECT {} FROM users ", userColumns);
 
-    User readUser(const db::Statement& row, int first = 0)
+    User readUser(const db::Statement& row)
     {
-        return { row.integer(first), row.text(first + 1), row.text(first + 2) };
+        return { .id = row.integer(0),
+            .name = row.text(1),
+            .createdAt = row.text(2),
+            .displayName = row.optionalText(3),
+            .avatar = row.optionalText(4),
+            .statusText = row.optionalText(5) };
     }
 
     Error invalidSession()
@@ -51,7 +62,7 @@ User AuthService::registerUser(std::string_view name, std::string_view password)
     auto insert = _db.prepare("INSERT INTO users (name, password_hash, created_at) VALUES (?1, ?2, ?3)");
     insert.bind(1, name).bind(2, std::string_view(hash)).bind(3, std::string_view(now));
     insert.run();
-    return { _db.lastInsertId(), std::string(name), now };
+    return { .id = _db.lastInsertId(), .name = std::string(name), .createdAt = now };
 }
 
 LoginResult AuthService::login(
@@ -62,11 +73,11 @@ LoginResult AuthService::login(
     {
         auto lock = _db.lock();
         auto query = _db.prepare(
-            "SELECT id, name, created_at, password_hash FROM users WHERE name = ?1 AND deleted_at IS NULL");
+            std::format("SELECT {}, password_hash FROM users WHERE name = ?1 AND deleted_at IS NULL", userColumns));
         query.bind(1, name);
         if (query.step()) {
             found = readUser(query);
-            hash = query.text(3);
+            hash = query.text(userColumnCount);
         }
     }
 
@@ -102,14 +113,15 @@ ResumedSession AuthService::resume(std::string_view token)
     const std::string now = nowIso8601();
 
     auto lock = _db.lock();
-    auto query = _db.prepare("SELECT u.id, u.name, u.created_at, s.expires_at FROM sessions s "
+    auto query = _db.prepare("SELECT u.id, u.name, u.created_at, u.display_name, u.avatar_url, u.status_text, "
+                             "s.expires_at FROM sessions s "
                              "JOIN users u ON u.id = s.user_id AND u.deleted_at IS NULL WHERE s.token_hash = ?1");
     query.bind(1, std::string_view(tokenHash));
     if (!query.step())
         throw invalidSession();
 
     User user = readUser(query);
-    if (query.text(3) <= now) {
+    if (query.text(userColumnCount) <= now) {
         auto remove = _db.prepare("DELETE FROM sessions WHERE token_hash = ?1");
         remove.bind(1, std::string_view(tokenHash));
         remove.run();
@@ -239,10 +251,32 @@ std::string AuthService::revokeSession(Id userId, std::string_view sessionId)
     throw Error(ErrorCode::NotFound, "session not found");
 }
 
+User AuthService::updateProfile(Id userId, const ProfileChange& change)
+{
+    auto lock = _db.lock();
+    auto query = _db.prepare(selectUser + "WHERE id = ?1 AND deleted_at IS NULL");
+    query.bind(1, userId);
+    if (!query.step())
+        throw Error(ErrorCode::NotFound, "user not found");
+    User user = readUser(query);
+
+    if (change.displayName)
+        user.displayName = *change.displayName;
+    if (change.avatar)
+        user.avatar = *change.avatar;
+    if (change.statusText)
+        user.statusText = *change.statusText;
+
+    auto update = _db.prepare("UPDATE users SET display_name = ?2, avatar_url = ?3, status_text = ?4 WHERE id = ?1");
+    update.bind(1, userId).bind(2, user.displayName).bind(3, user.avatar).bind(4, user.statusText);
+    update.run();
+    return user;
+}
+
 std::vector<User> AuthService::users()
 {
     auto lock = _db.lock();
-    auto query = _db.prepare(std::string(selectUser) + "WHERE deleted_at IS NULL ORDER BY id");
+    auto query = _db.prepare(selectUser + "WHERE deleted_at IS NULL ORDER BY id");
     std::vector<User> users;
     while (query.step())
         users.push_back(readUser(query));
@@ -252,7 +286,7 @@ std::vector<User> AuthService::users()
 std::optional<User> AuthService::user(Id id)
 {
     auto lock = _db.lock();
-    auto query = _db.prepare(std::string(selectUser) + "WHERE id = ?1 AND deleted_at IS NULL");
+    auto query = _db.prepare(selectUser + "WHERE id = ?1 AND deleted_at IS NULL");
     query.bind(1, id);
     if (!query.step())
         return std::nullopt;

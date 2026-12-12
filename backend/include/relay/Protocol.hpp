@@ -64,6 +64,9 @@ namespace limits {
     inline constexpr std::size_t maxDmMembers = 10;
     inline constexpr std::size_t maxDevice = 128;
     inline constexpr std::size_t maxClientId = 64;
+    inline constexpr std::size_t maxStatusText = 128;
+    /// A profile picture, as a data URL: about 36 KiB of image. Every user list carries them.
+    inline constexpr std::size_t maxAvatar = std::size_t { 48 } * 1024;
     inline constexpr std::size_t maxFrame = std::size_t { 64 } * 1024;
 }
 
@@ -98,5 +101,7 @@ std::string validatePassword(std::string_view text);
 std::string validateMessage(std::string_view text);
 /// Validates a client message id: 1 to 64 letters, digits, '-' or '_'.
 std::string validateClientId(std::string_view text);
+/// Validates a profile picture: a base64 data URL of a JPEG, PNG or WebP image, up to maxAvatar bytes.
+std::string validateAvatar(std::string_view text);
 
 } // namespace relay
