@@ -78,11 +78,13 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # Release build: Argon2 is unoptimised in a debug build, and a login on a slow runner then
+      # outlasts the app's 10-second request timeout.
       - name: Build the server
         working-directory: backend
         run: |
           sudo apt-get update && sudo apt-get install -y --no-install-recommends ninja-build libboost-dev
-          cmake --preset debug -G Ninja && cmake --build --preset debug
+          cmake --preset release -G Ninja && cmake --build --preset release
 
       - uses: pnpm/action-setup@v6
         with:
@@ -121,7 +123,7 @@ jobs:
           arch: x86_64
           disable-animations: true
           working-directory: frontend
-          script: adb install -r android/app/build/outputs/apk/release/app-release.apk && e2e/run.sh android
+          script: adb install -r android/app/build/outputs/apk/release/app-release.apk && RELAY_SERVER_BIN=${{ github.workspace }}/backend/build/release/relay_socket_server e2e/run.sh android
 
       - name: Keep the screenshots and logs
         if: always()
@@ -138,11 +140,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Release build: Argon2 is unoptimised in a debug build, and a login on a slow runner then
+      # outlasts the app's 10-second request timeout.
       - name: Build the server
         working-directory: backend
         run: |
           brew install ninja boost
-          cmake --preset debug -G Ninja && cmake --build --preset debug
+          cmake --preset release -G Ninja && cmake --build --preset release
 
       - uses: pnpm/action-setup@v6
         with:
@@ -180,7 +184,7 @@ jobs:
 
       - name: Run the tests
         working-directory: frontend
-        run: e2e/run.sh ios
+        run: RELAY_SERVER_BIN=${{ github.workspace }}/backend/build/release/relay_socket_server e2e/run.sh ios
 
       - name: Keep the screenshots and logs
         if: always()
