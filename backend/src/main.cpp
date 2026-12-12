@@ -37,9 +37,11 @@ int main()
         relay::RateLimiter authLimiter(10, 1.0 / 6.0);
         relay::Services services { auth, chat, registry, authLimiter };
         relay::Router router = relay::makeRouter(services);
-        relay::Context context { config, router, registry };
-
         net::io_context ioc(static_cast<int>(config.threads));
+        // Declared after the io_context: joined before it is destroyed.
+        net::thread_pool authWorkers(config.authThreads);
+        relay::Context context { config, router, registry, authWorkers };
+
         auto endpoint = net::ip::tcp::endpoint(net::ip::make_address(config.host), config.port);
         auto listener = std::make_shared<relay::Listener>(ioc, endpoint, context);
         listener->run();
@@ -66,6 +68,7 @@ int main()
         ioc.run();
         for (auto& worker : workers)
             worker.join();
+        authWorkers.join();
 
         relay::log::info("server stopped");
         return 0;

@@ -7,7 +7,7 @@ Relay is a real-time chat application, originally built as a class project by th
 | Server | C++20, Boost.Beast / Asio (asynchronous, multi-threaded), Boost.JSON, SQLite, Argon2 | [backend/](backend/) |
 | Client | Expo SDK 58, React Native 0.88, React 19, expo-router, NativeWind, zustand (web, iOS, Android) | [frontend/](frontend/) |
 
-The wire protocol (v2) is documented in [docs/protocol.md](docs/protocol.md), and the architecture, with diagrams, in [docs/architecture.md](docs/architecture.md).
+The wire protocol (v2) is documented in [docs/protocol.md](docs/protocol.md), the architecture, with diagrams, in [docs/architecture.md](docs/architecture.md), and load test results in [docs/performance.md](docs/performance.md).
 
 ```
 ┌────────────────────┐   WebSocket :8080   ┌───────────────────────────┐
@@ -61,6 +61,7 @@ cd backend
 ctest --preset debug            # unit tests
 ./build.sh asan && ctest --preset asan   # with AddressSanitizer and UBSan
 node scripts/smoke-test.mjs     # end-to-end check against a running server (Node 22+)
+node scripts/bench.mjs          # load test, see docs/performance.md
 ```
 
 Available presets: `debug`, `release`, `asan`, `ci` (warnings as errors, sanitizers). Static analysis uses the [.clang-tidy](.clang-tidy) file at the root: `run-clang-tidy -p build/debug 'backend/(src|tests)/'` (clang-tidy 19 on Linux, as in CI).
@@ -100,6 +101,7 @@ pnpm start                      # Expo dev server: press w (web), i (iOS) or a (
 | `RELAY_TRUST_PROXY` | `0` | set to `1` behind a reverse proxy to rate-limit on the last `X-Forwarded-For` address |
 | `RELAY_ALLOWED_ORIGINS` | empty (all) | comma-separated list of web origins allowed to connect |
 | `RELAY_THREADS` | number of CPU cores | I/O threads |
+| `RELAY_AUTH_THREADS` | `2` | threads for the `auth.*` requests: each password hash takes about 19 MiB and some CPU time, so this caps both |
 | `RELAY_LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error` |
 
 ### Client

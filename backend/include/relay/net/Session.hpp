@@ -22,6 +22,9 @@ struct Context {
     const Config& config;
     Router& router;
     SessionRegistry& registry;
+    /// Runs the authentication requests, so that password hashing never blocks the network threads
+    /// and its memory use stays bounded.
+    boost::asio::thread_pool& authWorkers;
 };
 
 /// One WebSocket connection. Owns its stream; every handler runs on the connection strand.
@@ -43,6 +46,8 @@ private:
     void onAccept(boost::beast::error_code ec);
     void doRead();
     void onRead(boost::beast::error_code ec, std::size_t bytes);
+    /// Sends the reply and the events of a handled request, then reads the next one.
+    void onHandled(RouteResult result);
     void doWrite();
     void onWrite(boost::beast::error_code ec, std::size_t bytes);
     void doClose();

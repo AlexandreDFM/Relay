@@ -131,7 +131,22 @@ void Session::onRead(beast::error_code ec, std::size_t /*bytes*/)
     std::string frame = beast::buffers_to_string(_buffer.data());
     _buffer.consume(_buffer.size());
 
-    RouteResult result = _context.router.handle(_state, frame);
+    // Authentication requests may hash a password: they run on the authentication workers, and the
+    // connection reads nothing else meanwhile, so its state is never touched by two threads at once.
+    // A false match (a message quoting "auth.) only takes the same detour.
+    if (frame.find("\"auth.") != std::string::npos) {
+        net::post(_context.authWorkers, [self = shared_from_this(), frame = std::move(frame)] {
+            RouteResult result = self->_context.router.handle(self->_state, frame);
+            net::post(self->_ws.get_executor(),
+                [self, result = std::move(result)]() mutable { self->onHandled(std::move(result)); });
+        });
+        return;
+    }
+    onHandled(_context.router.handle(_state, frame));
+}
+
+void Session::onHandled(RouteResult result)
+{
     send(std::move(result.reply));
     updatePresence();
     for (const auto& event : result.events) {
