@@ -1,6 +1,7 @@
 import { forwardRef, type ReactNode } from "react";
 import {
     ActivityIndicator,
+    Image,
     Modal,
     Pressable,
     Text,
@@ -90,6 +91,8 @@ const avatarColors = ["bg-sky-500", "bg-emerald-500", "bg-amber-500", "bg-rose-5
 interface AvatarProps {
     name: string;
     id?: number;
+    /** Profile picture (a data URL); the initials show without one. */
+    uri?: string | null;
     online?: boolean;
     size?: "sm" | "md" | "lg";
 }
@@ -97,7 +100,7 @@ interface AvatarProps {
 const avatarSizes = { sm: "h-8 w-8", md: "h-11 w-11", lg: "h-24 w-24" };
 const avatarText = { sm: "text-xs", md: "text-base", lg: "text-3xl" };
 
-export function Avatar({ name, id = 0, online, size = "md" }: AvatarProps) {
+export function Avatar({ name, id = 0, uri, online, size = "md" }: AvatarProps) {
     const initials =
         name
             .split(/\s+/)
@@ -107,11 +110,19 @@ export function Avatar({ name, id = 0, online, size = "md" }: AvatarProps) {
             .join("") || "?";
     return (
         <View className={`${avatarSizes[size]}`}>
-            <View
-                className={`${avatarSizes[size]} items-center justify-center rounded-full ${avatarColors[Math.abs(id) % avatarColors.length]}`}
-            >
-                <Text className={`${avatarText[size]} font-bold text-white`}>{initials}</Text>
-            </View>
+            {uri ? (
+                <Image
+                    source={{ uri }}
+                    accessibilityIgnoresInvertColors
+                    className={`${avatarSizes[size]} rounded-full bg-slate-200 dark:bg-slate-700`}
+                />
+            ) : (
+                <View
+                    className={`${avatarSizes[size]} items-center justify-center rounded-full ${avatarColors[Math.abs(id) % avatarColors.length]}`}
+                >
+                    <Text className={`${avatarText[size]} font-bold text-white`}>{initials}</Text>
+                </View>
+            )}
             {online !== undefined ? (
                 <View
                     accessibilityLabel={online ? "online" : "offline"}

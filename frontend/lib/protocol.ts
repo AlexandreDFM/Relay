@@ -8,8 +8,21 @@ export const PROTOCOL_VERSION = 2;
 
 export interface User {
     id: number;
+    /** Account name, used to log in; unique. */
     name: string;
+    /** Profile, chosen by the user (null when not set). */
+    displayName?: string | null;
+    /** Profile picture, as a data URL. */
+    avatar?: string | null;
+    statusText?: string | null;
     online: boolean;
+}
+
+/** A change of profile: an absent field stays as it is, null removes it. */
+export interface ProfileChange {
+    displayName?: string | null;
+    avatar?: string | null;
+    statusText?: string | null;
 }
 
 export type Role = "owner" | "admin" | "member";
@@ -88,6 +101,7 @@ export interface Commands {
     "session.list": { payload: Empty; data: { sessions: Session[] } };
     "session.revoke": { payload: { sessionId: string }; data: Empty };
     "user.list": { payload: Empty; data: { users: User[] } };
+    "user.update": { payload: ProfileChange; data: { user: User } };
     "server.list": { payload: Empty; data: { servers: Server[] } };
     "server.create": { payload: { name: string }; data: { server: Server; channels: Channel[] } };
     "server.delete": { payload: { serverId: number }; data: Empty };
@@ -121,7 +135,7 @@ export type ReplyData<T extends RequestType> = Commands[T]["data"];
 
 export type RelayEvent =
     | { event: "presence.updated"; data: { userId: number; online: boolean } }
-    | { event: "user.created"; data: { user: User } }
+    | { event: "user.created" | "user.updated"; data: { user: User } }
     | { event: "user.deleted"; data: { userId: number } }
     | { event: "server.created"; data: { server: Server; channels: Channel[] } }
     | { event: "server.deleted"; data: { serverId: number } }
@@ -193,6 +207,11 @@ export function parseDate(value: string): Date {
     return new Date(value.length === 19 && value[10] === " " ? value.replace(" ", "T") : value);
 }
 
+/** Name shown for a user: the display name they chose, or their account name. */
+export function userDisplayName(user: Pick<User, "name" | "displayName">): string {
+    return user.displayName?.trim() || user.name;
+}
+
 /** Human name of a channel: direct messages are named after the other members. */
 export function channelDisplayName(
     channel: Channel,
@@ -205,6 +224,11 @@ export function channelDisplayName(
         return server ? `${server.name} · #${channel.name}` : `#${channel.name}`;
     }
     if (channel.name) return channel.name;
-    const others = channel.memberIds.filter((id) => id !== me).map((id) => users[id]?.name ?? `#${id}`);
+    const others = channel.memberIds
+        .filter((id) => id !== me)
+        .map((id) => {
+            const user = users[id];
+            return user ? userDisplayName(user) : `#${id}`;
+        });
     return others.length > 0 ? others.join(", ") : "—";
 }

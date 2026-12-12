@@ -19,7 +19,7 @@ import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { useColors } from "@/components/theme";
 import { ConfirmDialog, EmptyState } from "@/components/ui";
 import { localeOf, useT } from "@/lib/i18n";
-import { channelDisplayName, parseDate, type Message } from "@/lib/protocol";
+import { channelDisplayName, parseDate, type Message, userDisplayName } from "@/lib/protocol";
 import { usePreferences } from "@/store/preferences";
 import { type OutgoingMessage } from "@/store/reducers";
 import { useRelay } from "@/store/relay";
@@ -286,7 +286,9 @@ export default function ChatScreen() {
                         <View className={`my-1 max-w-[80%] ${mine ? "self-end" : "self-start"}`}>
                             {showAuthors && !mine ? (
                                 <Text className="mb-0.5 ml-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                                    {users[item.authorId]?.name ?? t("common.deletedUser")}
+                                    {users[item.authorId]
+                                        ? userDisplayName(users[item.authorId])
+                                        : t("common.deletedUser")}
                                 </Text>
                             ) : null}
                             <Pressable

@@ -273,6 +273,17 @@ export function applyEvent(state: DataState, event: RelayEvent): { patch: Partia
         case "user.created":
             return { patch: { users: { ...state.users, [event.data.user.id]: event.data.user } }, refresh: false };
 
+        case "user.updated": {
+            const { user } = event.data;
+            // Presence has its own event: keep the one already known.
+            const known = state.users[user.id];
+            const patch: Partial<DataState> = {
+                users: { ...state.users, [user.id]: known ? { ...user, online: known.online } : user },
+            };
+            if (state.user?.id === user.id) patch.user = { ...user, online: state.user.online };
+            return { patch, refresh: false };
+        }
+
         default:
             return { patch: {}, refresh: false };
     }

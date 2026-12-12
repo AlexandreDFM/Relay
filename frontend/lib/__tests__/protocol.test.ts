@@ -1,4 +1,4 @@
-import { channelDisplayName, decodeFrame, encodeRequest, parseDate, type Channel } from "../protocol";
+import { channelDisplayName, decodeFrame, encodeRequest, parseDate, userDisplayName, type Channel } from "../protocol";
 
 describe("protocol", () => {
     it("encodes requests as JSON with an id", () => {
@@ -57,5 +57,15 @@ describe("protocol", () => {
         expect(
             channelDisplayName({ ...base, serverId: null, kind: "dm", name: "", memberIds: [0, 9] }, 0, users, servers),
         ).toBe("#9");
+        const named = { ...users, 1: { ...users[1], displayName: "Bill B." } };
+        expect(channelDisplayName({ ...base, serverId: null, kind: "dm", name: "" }, 0, named, servers)).toBe(
+            "Bill B.",
+        );
+    });
+
+    it("shows the display name, or the account name without one", () => {
+        expect(userDisplayName({ name: "bill", displayName: "Bill B." })).toBe("Bill B.");
+        expect(userDisplayName({ name: "bill", displayName: null })).toBe("bill");
+        expect(userDisplayName({ name: "bill", displayName: "  " })).toBe("bill");
     });
 });

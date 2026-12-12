@@ -1,0 +1,63 @@
+# Profile: Bob sets a display name and a status, then removes them.
+# The on-screen keyboard covers the bottom of the screen, and hideKeyboard presses Back on Android:
+# every element is scrolled to before it is used.
+appId: dev.relay.app
+---
+- runFlow: relaunch.yaml
+- tapOn:
+    id: tab.profile
+
+- scrollUntilVisible:
+    element:
+      id: profile.displayName
+- tapOn:
+    id: profile.displayName
+- inputText: Bob Martin
+- scrollUntilVisible:
+    element:
+      id: profile.status
+- tapOn:
+    id: profile.status
+- inputText: Testing Relay
+- scrollUntilVisible:
+    element:
+      id: profile.save
+- tapOn:
+    id: profile.save
+- scrollUntilVisible:
+    element: "Profile saved"
+    timeout: 15000
+- scrollUntilVisible:
+    element:
+      id: profile.photo
+    direction: UP
+# The simulator may drop the last typed character: match the start only.
+- assertVisible: "@Bob"
+- assertVisible: "Testing Rela.*"
+- takeScreenshot: screenshots/11-profile
+
+- scrollUntilVisible:
+    element:
+      id: profile.displayName
+- tapOn:
+    id: profile.displayName
+- eraseText
+- scrollUntilVisible:
+    element:
+      id: profile.status
+- tapOn:
+    id: profile.status
+- eraseText
+- scrollUntilVisible:
+    element:
+      id: profile.save
+- tapOn:
+    id: profile.save
+- scrollUntilVisible:
+    element:
+      id: profile.photo
+    direction: UP
+# Without a display name, the account name shows alone.
+- extendedWaitUntil:
+    notVisible: "@Bob"
+    timeout: 10000
