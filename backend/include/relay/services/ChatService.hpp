@@ -38,6 +38,8 @@ struct MessagePage {
 struct PostedMessage {
     Message message;
     std::vector<Id> recipients; ///< every member of the channel
+    /// True when message.send found a message with the same client id: nothing was stored.
+    bool duplicate = false;
 };
 
 struct DeletedMessage {
@@ -94,7 +96,9 @@ public:
     DmOpened openDm(Id userId, std::vector<Id> otherUserIds);
 
     MessagePage messages(Id userId, Id channelId, std::optional<Id> before, std::size_t limit);
-    PostedMessage sendMessage(Id userId, Id channelId, const std::string& content);
+    /// With a client id already used by this user in this channel, returns that message (duplicate).
+    PostedMessage sendMessage(
+        Id userId, Id channelId, const std::string& content, std::optional<std::string> clientId = std::nullopt);
     /// Author only.
     PostedMessage editMessage(Id userId, Id messageId, const std::string& content);
     /// Author, or server owner/admin.

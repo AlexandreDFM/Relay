@@ -85,4 +85,9 @@ TEST_CASE("names, passwords and messages are validated")
     CHECK(throwsCode([] { validateMessage(" \r\n "); }, ErrorCode::BadRequest));
     CHECK(throwsCode([] { validateMessage(std::string("a\0b", 3)); }, ErrorCode::BadRequest));
     CHECK(throwsCode([] { validateMessage(std::string(limits::maxMessage + 1, 'a')); }, ErrorCode::BadRequest));
+
+    CHECK(validateClientId("m-1_aZ") == "m-1_aZ");
+    CHECK(throwsCode([] { validateClientId(""); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateClientId("a b"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateClientId(std::string(limits::maxClientId + 1, 'a')); }, ErrorCode::BadRequest));
 }

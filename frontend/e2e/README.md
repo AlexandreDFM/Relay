@@ -9,6 +9,7 @@
 | `flows/chat.yaml`           | Send, receive Bill's reply, edit and delete with a long press                   |
 | `flows/direct-message.yaml` | Open a direct conversation from Home                                            |
 | `flows/servers.yaml`        | Wrong invite code; create, invite, add a channel, delete; make Bill an admin    |
+| `flows/account.yaml`        | Signed-in devices, password change, deletion refused while Bob owns a server    |
 | `flows/session.yaml`        | The session survives an app restart; logout too                                 |
 | `bill.mjs`                  | The other user, and the real-time checks                                        |
 | `run.sh`                    | Starts a server on the demo seed and Bill, runs the suite, collects the results |
@@ -34,6 +35,10 @@ pnpm e2e:android
 Screenshots and Maestro's logs go to `e2e/output/` (ignored by git). Extra options are passed to `maestro test`, for example `pnpm e2e:ios --device <udid>`.
 
 The first build takes 15 to 25 minutes; later ones are incremental. `expo run` generates the native `ios/` and `android/` folders (ignored by git) and changes the `ios` and `android` scripts in `package.json`: discard that change.
+
+## In CI
+
+The `Nightly` workflow ([.github/workflows/nightly.yml](../../.github/workflows/nightly.yml)) runs the suite every night on an Android emulator (Linux) and an iOS simulator (macOS), and on pull requests that change `e2e/` or the workflow. Run it by hand from the Actions tab. Screenshots and logs are kept as artifacts of the run.
 
 ## Notes
 

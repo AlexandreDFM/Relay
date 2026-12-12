@@ -10,6 +10,7 @@
 #include <boost/beast/websocket.hpp>
 #include <deque>
 #include <memory>
+#include <mutex>
 #include <string>
 
 namespace relay {
@@ -22,6 +23,9 @@ struct Context {
     const Config& config;
     Router& router;
     SessionRegistry& registry;
+    /// Runs the authentication requests, so that password hashing never blocks the network threads
+    /// and its memory use stays bounded.
+    boost::asio::thread_pool& authWorkers;
 };
 
 /// One WebSocket connection. Owns its stream; every handler runs on the connection strand.
@@ -37,12 +41,16 @@ public:
 
     /// Authenticated user id, or -1.
     Id userId() const { return _userId.load(); }
+    /// Hash of the session token in use, or empty. Thread-safe.
+    std::string tokenHash() const;
 
 private:
     void onRequest(boost::beast::error_code ec, std::size_t bytes);
     void onAccept(boost::beast::error_code ec);
     void doRead();
     void onRead(boost::beast::error_code ec, std::size_t bytes);
+    /// Sends the reply and the events of a handled request, then reads the next one.
+    void onHandled(RouteResult result);
     void doWrite();
     void onWrite(boost::beast::error_code ec, std::size_t bytes);
     void doClose();
@@ -56,6 +64,8 @@ private:
     std::deque<std::string> _queue;
     SessionState _state;
     std::atomic<Id> _userId { -1 };
+    mutable std::mutex _tokenMutex;
+    std::string _tokenHash; ///< copy of _state.tokenHash, readable from other threads
     bool _open = false;
     bool _closing = false;
     bool _finished = false;

@@ -48,6 +48,8 @@ export interface Message {
     content: string;
     createdAt: string;
     editedAt: string | null;
+    /** Id chosen by the sender (see message.send), when it gave one. */
+    clientId?: string;
 }
 
 export interface Invite {
@@ -58,6 +60,16 @@ export interface Invite {
     expiresAt: string | null;
     maxUses: number | null;
     uses: number;
+}
+
+/** An open session of the current user (one per signed-in device). */
+export interface Session {
+    id: string;
+    device: string | null;
+    createdAt: string;
+    lastSeenAt: string;
+    /** The session of this connection. */
+    current: boolean;
 }
 
 type Empty = Record<string, never>;
@@ -71,6 +83,10 @@ export interface Commands {
     };
     "auth.resume": { payload: { token: string }; data: { user: User; expiresAt: string } };
     "auth.logout": { payload: Empty; data: Empty };
+    "auth.password": { payload: { currentPassword: string; newPassword: string }; data: Empty };
+    "auth.delete": { payload: { password: string }; data: Empty };
+    "session.list": { payload: Empty; data: { sessions: Session[] } };
+    "session.revoke": { payload: { sessionId: string }; data: Empty };
     "user.list": { payload: Empty; data: { users: User[] } };
     "server.list": { payload: Empty; data: { servers: Server[] } };
     "server.create": { payload: { name: string }; data: { server: Server; channels: Channel[] } };
@@ -91,7 +107,10 @@ export interface Commands {
         payload: { channelId: number; before?: number; limit?: number };
         data: { messages: Message[]; hasMore: boolean };
     };
-    "message.send": { payload: { channelId: number; content: string }; data: { message: Message } };
+    "message.send": {
+        payload: { channelId: number; content: string; clientId?: string };
+        data: { message: Message };
+    };
     "message.edit": { payload: { messageId: number; content: string }; data: { message: Message } };
     "message.delete": { payload: { messageId: number }; data: Empty };
 }
@@ -103,6 +122,7 @@ export type ReplyData<T extends RequestType> = Commands[T]["data"];
 export type RelayEvent =
     | { event: "presence.updated"; data: { userId: number; online: boolean } }
     | { event: "user.created"; data: { user: User } }
+    | { event: "user.deleted"; data: { userId: number } }
     | { event: "server.created"; data: { server: Server; channels: Channel[] } }
     | { event: "server.deleted"; data: { serverId: number } }
     | { event: "server.member_joined"; data: { serverId: number; userId: number; role: Role } }
