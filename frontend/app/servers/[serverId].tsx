@@ -1,6 +1,7 @@
 import { router, Stack, useLocalSearchParams } from "expo-router";
 import { useMemo, useState } from "react";
-import { Pressable, ScrollView, Share, Text, View } from "react-native";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { KeyboardAvoidingView, Pressable, ScrollView, Share, Text, View } from "react-native";
 
 import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { Avatar, Button, ConfirmDialog, EmptyState, SectionTitle, TextField } from "@/components/ui";
@@ -17,6 +18,7 @@ interface Pending {
 
 export default function ServerScreen() {
     const t = useT();
+    const headerHeight = useHeaderHeight();
     const params = useLocalSearchParams<{ serverId: string }>();
     const serverId = Number(params.serverId);
 
@@ -92,7 +94,12 @@ export default function ServerScreen() {
     );
 
     return (
-        <View className="flex-1 bg-white dark:bg-slate-900">
+        // Pads for the keyboard on both platforms: Android 15+ no longer shrinks the window for it.
+        <KeyboardAvoidingView
+            className="flex-1 bg-white dark:bg-slate-900"
+            behavior="padding"
+            keyboardVerticalOffset={headerHeight}
+        >
             <Stack.Screen options={{ title: server.name }} />
             <ConnectionBanner />
             <ScrollView contentContainerClassName="pb-10" keyboardShouldPersistTaps="handled">
@@ -291,6 +298,6 @@ export default function ServerScreen() {
                     if (action) void run(action);
                 }}
             />
-        </View>
+        </KeyboardAvoidingView>
     );
 }

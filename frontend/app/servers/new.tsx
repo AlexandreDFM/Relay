@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
+import { useHeaderHeight } from "expo-router/react-navigation";
+import { KeyboardAvoidingView, ScrollView, Text, View } from "react-native";
 
 import { Button, SectionTitle, TextField } from "@/components/ui";
 import { useT } from "@/lib/i18n";
@@ -9,6 +10,7 @@ import { useRelay } from "@/store/relay";
 
 export default function NewServerScreen() {
     const t = useT();
+    const headerHeight = useHeaderHeight();
     const createServer = useRelay((state) => state.createServer);
     const joinServer = useRelay((state) => state.joinServer);
     const [name, setName] = useState("");
@@ -38,9 +40,11 @@ export default function NewServerScreen() {
     };
 
     return (
+        // Pads for the keyboard on both platforms: Android 15+ no longer shrinks the window for it.
         <KeyboardAvoidingView
             className="flex-1 bg-white dark:bg-slate-900"
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            behavior="padding"
+            keyboardVerticalOffset={headerHeight}
         >
             <ScrollView contentContainerClassName="pb-10" keyboardShouldPersistTaps="handled">
                 <SectionTitle>{t("servers.createTitle")}</SectionTitle>
