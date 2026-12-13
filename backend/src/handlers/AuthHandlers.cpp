@@ -122,6 +122,35 @@ namespace {
         return {};
     }
 
+    /// Reads an optional profile field: absent, it stays; null or empty, it is removed.
+    template <typename Validate>
+    std::optional<std::optional<std::string>> readProfileField(
+        const json::object& payload, std::string_view key, Validate validate)
+    {
+        if (!payload.contains(key))
+            return std::nullopt;
+        auto text = optionalString(payload, key);
+        if (!text || text->find_first_not_of(" \t\r\n") == std::string_view::npos)
+            return std::optional<std::string> {};
+        return std::optional<std::string> { validate(*text) };
+    }
+
+    // user.update {displayName?, avatar?, statusText?} -> {user}
+    json::object updateProfile(Call& call)
+    {
+        const auto& payload = call.payload();
+        ProfileChange change {
+            .displayName = readProfileField(payload, "displayName",
+                [](std::string_view text) { return validateName(text, limits::maxUserName, "display name"); }),
+            .avatar = readProfileField(payload, "avatar", validateAvatar),
+            .statusText = readProfileField(payload, "statusText",
+                [](std::string_view text) { return validateName(text, limits::maxStatusText, "status"); }),
+        };
+        User user = call.services.auth.updateProfile(call.userId(), change);
+        call.broadcast("user.updated", { { "user", toJson(user, true) } });
+        return { { "user", toJson(user, true) } };
+    }
+
     // user.list {} -> {users}
     json::object listUsers(Call& call)
     {
@@ -144,6 +173,7 @@ void addAuthRoutes(Router& router)
     router.add("session.list", { listSessions, true, false });
     router.add("session.revoke", { revokeSession, true, false });
     router.add("user.list", { listUsers, true, false });
+    router.add("user.update", { updateProfile, true, false });
 }
 
 } // namespace relay

@@ -10,6 +10,7 @@
 | `flows/direct-message.yaml` | Open a direct conversation from Home                                            |
 | `flows/servers.yaml`        | Wrong invite code; create, invite, add a channel, delete; make Bill an admin    |
 | `flows/account.yaml`        | Signed-in devices, password change, deletion refused while Bob owns a server    |
+| `flows/profile.yaml`        | Set a display name and a status, then remove them                               |
 | `flows/session.yaml`        | The session survives an app restart; logout too                                 |
 | `flows/relaunch.yaml`       | Restarts the app on Home, signed in: run first by the flows that follow another |
 | `bill.mjs`                  | The other user, and the real-time checks                                        |

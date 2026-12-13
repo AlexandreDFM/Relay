@@ -5,7 +5,7 @@ import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { Avatar, Badge, EmptyState } from "@/components/ui";
 import { localeOf, useT } from "@/lib/i18n";
-import { channelDisplayName, parseDate, type Channel, type Message } from "@/lib/protocol";
+import { channelDisplayName, parseDate, type Channel, type Message, userDisplayName } from "@/lib/protocol";
 import { usePreferences } from "@/store/preferences";
 import { useRelay } from "@/store/relay";
 
@@ -74,7 +74,9 @@ export default function ChatsScreen() {
                 renderItem={({ item }) => {
                     const author =
                         item.last &&
-                        (item.last.authorId === me?.id ? t("common.you") : users[item.last.authorId]?.name);
+                        (item.last.authorId === me?.id
+                            ? t("common.you")
+                            : users[item.last.authorId] && userDisplayName(users[item.last.authorId]));
                     return (
                         <Pressable
                             accessibilityRole="button"

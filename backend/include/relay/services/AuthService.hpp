@@ -31,6 +31,14 @@ struct SessionInfo {
     std::string lastSeenAt;
 };
 
+/// A change of profile: an absent field stays as it is, an empty one is removed. The values must
+/// already be validated.
+struct ProfileChange {
+    std::optional<std::optional<std::string>> displayName;
+    std::optional<std::optional<std::string>> avatar;
+    std::optional<std::optional<std::string>> statusText;
+};
+
 struct ResumedSession {
     User user;
     std::string tokenHash;
@@ -72,6 +80,9 @@ public:
     std::vector<SessionInfo> sessions(Id userId);
     /// Revokes one session of a user by its public id. Returns its token hash. Throws Error(NotFound).
     std::string revokeSession(Id userId, std::string_view sessionId);
+
+    /// Changes the profile of a user and returns it. Throws Error(NotFound).
+    User updateProfile(Id userId, const ProfileChange& change);
 
     std::vector<User> users();
     std::optional<User> user(Id id);

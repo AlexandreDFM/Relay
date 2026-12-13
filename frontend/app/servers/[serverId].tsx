@@ -6,7 +6,7 @@ import { KeyboardAvoidingView, Pressable, ScrollView, Share, Text, View } from "
 import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { Avatar, Button, ConfirmDialog, EmptyState, SectionTitle, TextField } from "@/components/ui";
 import { useT } from "@/lib/i18n";
-import { RelayError, type Channel, type Member } from "@/lib/protocol";
+import { RelayError, type Channel, type Member, userDisplayName } from "@/lib/protocol";
 import { useRelay } from "@/store/relay";
 
 /** A confirmation waiting for the user, and what to do once confirmed. */
@@ -68,7 +68,10 @@ export default function ServerScreen() {
         );
     }
 
-    const nameOf = (userId: number) => users[userId]?.name ?? `#${userId}`;
+    const nameOf = (userId: number) => {
+        const user = users[userId];
+        return user ? userDisplayName(user) : `#${userId}`;
+    };
     const roleLabel = (member: Member) => t(`servers.${member.role}`);
     // The owner manages everyone else; an admin manages plain members.
     const canRemove = (member: Member) =>
@@ -190,12 +193,13 @@ export default function ServerScreen() {
                     {members.map((member, index) => (
                         <View
                             key={member.userId}
-                            testID={`servers.member.${nameOf(member.userId)}`}
+                            testID={`servers.member.${users[member.userId]?.name ?? member.userId}`}
                             className={`flex-row items-center gap-3 px-4 py-3 ${index > 0 ? "border-t border-slate-200 dark:border-slate-700" : ""}`}
                         >
                             <Avatar
                                 name={nameOf(member.userId)}
                                 id={member.userId}
+                                uri={users[member.userId]?.avatar}
                                 online={users[member.userId]?.online}
                                 size="sm"
                             />

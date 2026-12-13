@@ -15,6 +15,11 @@ struct User {
     Id id = 0;
     std::string name;
     std::string createdAt;
+    /// Profile, chosen by the user; absent when not set.
+    std::optional<std::string> displayName;
+    /// A small picture, as a data URL (see validateAvatar).
+    std::optional<std::string> avatar;
+    std::optional<std::string> statusText;
 };
 
 enum class Role : std::uint8_t { Owner, Admin, Member };

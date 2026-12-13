@@ -7,6 +7,7 @@ import { Avatar, EmptyState, SectionTitle } from "@/components/ui";
 import { useT } from "@/lib/i18n";
 import type { Server, User } from "@/lib/protocol";
 import { useRelay } from "@/store/relay";
+import { userDisplayName } from "@/lib/protocol";
 
 type Row = { kind: "user"; user: User } | { kind: "server"; server: Server } | { kind: "empty"; text: string };
 
@@ -32,7 +33,7 @@ export default function HomeScreen() {
     const sections = useMemo(() => {
         const others = Object.values(users)
             .filter((user) => user.id !== me?.id)
-            .sort((a, b) => a.name.localeCompare(b.name));
+            .sort((a, b) => userDisplayName(a).localeCompare(userDisplayName(b)));
         const online = others.filter((user) => user.online);
         const offline = others.filter((user) => !user.online);
         const serverList = Object.values(servers).sort((a, b) => a.name.localeCompare(b.name));
@@ -89,12 +90,26 @@ export default function HomeScreen() {
                         return (
                             <Pressable
                                 accessibilityRole="button"
-                                accessibilityLabel={t("home.message", { name: user.name })}
+                                accessibilityLabel={t("home.message", { name: userDisplayName(user) })}
                                 onPress={() => void openConversation(user)}
                                 className="flex-row items-center gap-3 px-4 py-2 active:bg-slate-100 dark:active:bg-slate-800"
                             >
-                                <Avatar name={user.name} id={user.id} online={user.online} />
-                                <Text className="flex-1 text-base text-slate-900 dark:text-slate-100">{user.name}</Text>
+                                <Avatar
+                                    name={userDisplayName(user)}
+                                    id={user.id}
+                                    uri={user.avatar}
+                                    online={user.online}
+                                />
+                                <View className="flex-1">
+                                    <Text className="text-base text-slate-900 dark:text-slate-100">
+                                        {userDisplayName(user)}
+                                    </Text>
+                                    {user.statusText ? (
+                                        <Text numberOfLines={1} className="text-sm text-slate-500 dark:text-slate-400">
+                                            {user.statusText}
+                                        </Text>
+                                    ) : null}
+                                </View>
                             </Pressable>
                         );
                     }

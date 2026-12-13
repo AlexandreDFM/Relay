@@ -7,6 +7,7 @@ import {
     type Channel,
     type Invite,
     type Message,
+    type ProfileChange,
     type RelayEvent,
     type Server,
     type Session,
@@ -46,6 +47,8 @@ interface RelayState extends DataState {
     changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
     /** Deletes the account, then forgets the session here. */
     deleteAccount: (password: string) => Promise<void>;
+    /** Changes the profile (display name, picture, status); the others are told. */
+    updateProfile: (change: ProfileChange) => Promise<void>;
     listSessions: () => Promise<Session[]>;
     /** Signs a device out (this one included). */
     revokeSession: (session: Session) => Promise<void>;
@@ -240,6 +243,11 @@ export const useRelay = create<RelayState>((set, get) => ({
     deleteAccount: async (password) => {
         await client.request("auth.delete", { password });
         await forgetSession();
+    },
+
+    updateProfile: async (change) => {
+        const { user } = await client.request("user.update", change);
+        applyOwn({ event: "user.updated", data: { user } });
     },
 
     listSessions: async () => (await client.request("session.list", {})).sessions,

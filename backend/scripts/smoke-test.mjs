@@ -114,6 +114,14 @@ async function main() {
     const users = await bob.request("user.list");
     check(users.ok && users.data.users.find((u) => u.id === 1)?.online === true, "user list shows presence");
 
+    // Profile: the change reaches the others; the picture must be an image data URL.
+    const avatar = "data:image/png;base64,iVBORw0KGgo=";
+    const profile = await bob.request("user.update", { displayName: "Bob M.", avatar, statusText: "Testing" });
+    check(profile.ok && profile.data.user.displayName === "Bob M." && profile.data.user.avatar === avatar, "Bob changes his profile");
+    const updated = await bill.waitEvent((e) => e.event === "user.updated" && e.data.user.name === "Bob");
+    check(updated?.data.user.statusText === "Testing", "Bill sees Bob's new profile");
+    check(code(await bob.request("user.update", { avatar: "https://example.com/x.png" })) === "BAD_REQUEST", "a picture must be a data URL");
+
     // A new connection resumes the session with the token, without the password.
     const bobPhone = await new Client("bob-phone").connect();
     const resumed = await bobPhone.request("auth.resume", { token: bobLogin.data.token });
@@ -264,9 +272,9 @@ async function main() {
     // ---- Fuzz: random requests from a fresh session, the server must keep answering ----
     const types = ["session.list", "session.revoke", "server.leave", "member.remove", "member.setRole", "server.list", "server.create",
         "server.delete", "invite.create", "invite.accept", "channel.list", "channel.create", "channel.delete", "dm.open", "message.list",
-        "message.send", "message.edit", "message.delete", "user.list", "x"];
-    const keys = ["sessionId", "userId", "role", "serverId", "channelId", "messageId", "name", "content", "code", "before", "limit", "userIds",
-        "maxUses"];
+        "message.send", "message.edit", "message.delete", "user.list", "user.update", "x"];
+    const keys = ["displayName", "avatar", "statusText", "sessionId", "userId", "role", "serverId", "channelId", "messageId", "name",
+        "content", "code", "before", "limit", "userIds", "maxUses"];
     const values = () => [0, 1, -1, 2 ** 63, 1.5, "", "x".repeat(70), null, [], [1, 2], {}, true][Math.floor(Math.random() * 12)];
     const deadline = Date.now() + fuzzSeconds * 1000;
     let sentFrames = 0;

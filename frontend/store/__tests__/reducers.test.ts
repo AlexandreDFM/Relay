@@ -151,6 +151,21 @@ describe("applyEvent", () => {
         expect(refresh).toBe(true);
     });
 
+    it("takes a new profile, keeping the known presence", () => {
+        const profile = { id: 1, name: "Bill", displayName: "Bill B.", avatar: null, statusText: "Away", online: true };
+        const { patch, refresh } = applyEvent(state(), { event: "user.updated", data: { user: profile } });
+        expect(refresh).toBe(false);
+        expect(patch.users?.[1]).toEqual({ ...profile, online: false });
+        expect(patch.user).toBeUndefined();
+
+        const mine = applyEvent(state(), {
+            event: "user.updated",
+            data: { user: { id: 0, name: "Bob", displayName: "Bobby", online: false } },
+        });
+        expect(mine.patch.user).toMatchObject({ displayName: "Bobby", online: true });
+        expect(mine.patch.users?.[0].displayName).toBe("Bobby");
+    });
+
     it("adds created servers and channels", () => {
         const newServer = { ...server, id: 4 };
         const newChannel = { ...channel, id: 11, serverId: 4 };

@@ -21,6 +21,7 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - `docs/architecture.md` with Mermaid diagrams (components, request flow, sessions, data model) and `CONTRIBUTING.md`.
 - Messages written offline are queued and sent when the connection comes back; a refused message can be retried or discarded. `message.send` takes an optional `clientId`, so a message sent again after a lost reply is stored and announced once (database migration 002).
 - The queue of messages not yet sent survives closing the app: it is kept in a file of the app's private folder (localStorage on the web), given back only to the same user, and removed on logout.
+- Profiles: a display name, a status and a profile picture (`user.update`, event `user.updated`). The app shows them in place of the account name, and makes the picture a small square JPEG stored by the server.
 - Mobile end-to-end tests with Maestro (`frontend/e2e/`), run on iOS and Android against a local server, with a second user checking real-time delivery.
 - GitHub Actions workflows for the backend (sanitizers, tests, smoke test, clang-tidy), the frontend and the Docker images; `.clang-tidy` configuration.
 - Protocol v1.1, documented in `docs/protocol.md`: one reply per request, JSON payloads, events that carry their data, presence (opcode 14); since replaced by v2.
