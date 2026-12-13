@@ -12,6 +12,7 @@ import {
     type Session,
 } from "@/lib/protocol";
 import { RelayClient, type ConnectionState } from "@/lib/relayClient";
+import { clearOutbox, loadOutbox, saveOutbox } from "@/lib/outboxStorage";
 import { clearSession, loadSession, saveSession } from "@/lib/storage";
 
 import {
@@ -144,6 +145,18 @@ async function deliver(item: OutgoingMessage): Promise<void> {
 const serverUrl = resolveServerUrl();
 
 /**
+ * The outbox saved by an earlier launch, when it belongs to this user. Another user's is removed:
+ * their messages do not stay on a device someone else signed in to.
+ */
+async function savedOutbox(userId: number): Promise<DataState["outbox"]> {
+    const saved = await loadOutbox();
+    if (saved?.userId === userId) return saved.outbox;
+    if (saved) await clearOutbox();
+    // The same object as the initial state: nothing changes, so nothing is written.
+    return emptyData.outbox;
+}
+
+/**
  * Applies the event that other sessions receive for a change made here: the server does not send
  * it back to the session that made the change.
  */
@@ -154,7 +167,7 @@ function applyOwn(event: RelayEvent): void {
 /** Forgets the session on this device (the server already ended it). */
 async function forgetSession(): Promise<void> {
     token = null;
-    await clearSession();
+    await Promise.all([clearSession(), clearOutbox()]);
     useRelay.setState({ ...emptyData });
 }
 
@@ -187,7 +200,7 @@ export const useRelay = create<RelayState>((set, get) => ({
         if (stored) {
             token = stored.token;
             // Optimistic: show the app right away, the session resumes when the socket opens.
-            if (stored.user) set({ user: stored.user });
+            if (stored.user) set({ user: stored.user, outbox: await savedOutbox(stored.user.id) });
         }
         client.start();
         set({ hydrated: true });
@@ -198,7 +211,8 @@ export const useRelay = create<RelayState>((set, get) => ({
         token = result.token;
         if (remember) await saveSession({ token: result.token, user: result.user });
         else await clearSession();
-        set({ ...emptyData, user: result.user, sessionExpired: false });
+        set({ ...emptyData, user: result.user, outbox: await savedOutbox(result.user.id), sessionExpired: false });
+        get().flushOutbox();
         void get()
             .refresh()
             .catch(() => {});
@@ -394,6 +408,13 @@ export const useRelay = create<RelayState>((set, get) => ({
 
     clearNotifications: () => set({ notifications: [] }),
 }));
+
+// Saves the outbox on every change while signed in. Signing out removes it (forgetSession); an
+// expired session keeps it, for the same user's next sign-in.
+useRelay.subscribe((state, previous) => {
+    if (state.user && state.outbox !== previous.outbox)
+        void saveOutbox({ userId: state.user.id, outbox: state.outbox });
+});
 
 client.onStateChange((connection) => {
     useRelay.setState({ connection });
