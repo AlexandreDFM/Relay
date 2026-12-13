@@ -62,7 +62,11 @@ User AuthService::registerUser(std::string_view name, std::string_view password)
     auto insert = _db.prepare("INSERT INTO users (name, password_hash, created_at) VALUES (?1, ?2, ?3)");
     insert.bind(1, name).bind(2, std::string_view(hash)).bind(3, std::string_view(now));
     insert.run();
-    return { .id = _db.lastInsertId(), .name = std::string(name), .createdAt = now };
+    User user;
+    user.id = _db.lastInsertId();
+    user.name = std::string(name);
+    user.createdAt = now;
+    return user;
 }
 
 LoginResult AuthService::login(
