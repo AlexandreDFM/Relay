@@ -1,15 +1,7 @@
 # Account screen: signed-in devices, password change, and deletion refused while Bob owns a server.
 appId: dev.relay.app
 ---
-# On iOS the keyboard of the previous flow covers the tab bar: scrolling the conversation closes it.
-- runFlow:
-    when:
-      platform: iOS
-    commands:
-      - swipe:
-          start: 50%, 35%
-          end: 50%, 55%
-      - waitForAnimationToEnd
+- runFlow: relaunch.yaml
 - tapOn:
     id: tab.settings
 - tapOn:
@@ -31,23 +23,57 @@ appId: dev.relay.app
 - inputText: bob new password
 - tapOn:
     id: account.change-password
-- extendedWaitUntil:
-    visible: "Password changed.*"
-    timeout: 10000
+# iOS offers to update the saved password; the sheet comes late and takes the next tap.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - extendedWaitUntil:
+          visible: Not Now
+          timeout: 15000
+          optional: true
+      - tapOn:
+          text: Not Now
+          optional: true
+# The on-screen keyboard can cover the messages under the button: scroll to them.
+- scrollUntilVisible:
+    element: "Password changed.*"
+    timeout: 15000
 - assertNotVisible: "Too many attempts.*"
 
-- scrollUntilVisible:
-    element:
-      id: account.delete-password
-- tapOn:
-    id: account.delete-password
-- inputText: bob new password
+# The iOS simulator in CI can lose the text typed while its keyboard comes up: retry until the
+# password enables the button.
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: account.delete-password
+      - tapOn:
+          id: account.delete-password
+      - waitForAnimationToEnd
+      - eraseText: 20
+      - inputText: bob new password
+      # On iOS, close the keyboard first (on Android hideKeyboard would press Back).
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: account.delete
+      - assertVisible:
+          id: account.delete
+          enabled: true
 - tapOn:
     id: account.delete
-- assertVisible: "Delete your account for good?"
+- extendedWaitUntil:
+    visible: "Delete your account for good?"
+    timeout: 10000
 - tapOn:
     id: confirm-dialog.confirm
-- extendedWaitUntil:
-    visible: "Delete the servers you own first"
-    timeout: 10000
+- scrollUntilVisible:
+    element: "Delete the servers you own first"
+    timeout: 15000
 - takeScreenshot: screenshots/09-account-delete-refused

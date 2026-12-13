@@ -114,6 +114,9 @@ expires after 30 days without use (`RELAY_SESSION_TTL_DAYS`). Passwords are stor
 | `server.delete` | `serverId` | — | Owner. Removes the channels, messages and invites. |
 | `invite.create` | `serverId`, `expiresInSeconds?` (60 – 30 days), `maxUses?` (1–1000) | `invite` | Any member |
 | `invite.accept` | `code` | `server`, `channels` | Anyone with a valid code. Accepting again changes nothing. |
+| `server.leave` | `serverId` | — | Any member but the owner, who deletes the server instead. |
+| `member.remove` | `serverId`, `userId` | — | The owner removes anyone else; an admin removes plain members. |
+| `member.setRole` | `serverId`, `userId`, `role` (`admin` or `member`) | — | Owner. The owner's own role cannot change. |
 
 ### Channels and direct messages
 
@@ -151,6 +154,8 @@ A `clientId` belongs to its author and to one channel.
 | `server.created` | `server`, `channels` | The creator's other sessions |
 | `server.deleted` | `serverId` | Former members |
 | `server.member_joined` | `serverId`, `userId`, `role` | Server members |
+| `server.member_left` | `serverId`, `userId` | Server members, the one who left or was removed included |
+| `server.member_updated` | `serverId`, `userId`, `role` | Server members |
 | `channel.created` | `channel` | Channel members |
 | `channel.deleted` | `channelId`, `serverId` | Former channel members |
 | `message.created` / `message.updated` | `message` | Channel members |

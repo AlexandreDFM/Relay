@@ -8,8 +8,10 @@
 | `flows/login.yaml`          | Fresh install, log in as Bob, Bill shows online                                 |
 | `flows/chat.yaml`           | Send, receive Bill's reply, edit and delete with a long press                   |
 | `flows/direct-message.yaml` | Open a direct conversation from Home                                            |
+| `flows/servers.yaml`        | Wrong invite code; create, invite, add a channel, delete; make Bill an admin    |
 | `flows/account.yaml`        | Signed-in devices, password change, deletion refused while Bob owns a server    |
 | `flows/session.yaml`        | The session survives an app restart; logout too                                 |
+| `flows/relaunch.yaml`       | Restarts the app on Home, signed in: run first by the flows that follow another |
 | `bill.mjs`                  | The other user, and the real-time checks                                        |
 | `run.sh`                    | Starts a server on the demo seed and Bill, runs the suite, collects the results |
 

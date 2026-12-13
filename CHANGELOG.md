@@ -13,6 +13,7 @@ Repository clean-up, a rewritten server and a rewritten client (roadmap phases 0
 - Argon2id password hashing and session tokens (stored hashed, sliding expiry, revoked on logout); the client stores the token instead of the password.
 - Account screen: change the password (other devices are signed out), list and sign out devices, delete the account (messages stay, shown as from a deleted user). Protocol: `auth.password`, `auth.delete`, `session.list`, `session.revoke`, `user.deleted`; signed-in password checks are rate-limited per account.
 - Roles (owner, admin, member), invite codes with optional expiry and use limit, direct messages, channel kinds.
+- Server administration in the client: create or join a server, share an invite, add and delete channels, promote or demote admins, remove members, leave or delete a server; new `server.leave`, `member.remove` and `member.setRole` commands.
 - Paginated message history (`before` cursor) and message deletion, with confirmation in the client.
 - Rate limiting per connection and on login and registration per IP address (`RELAY_TRUST_PROXY` behind a proxy).
 - Client: open a direct conversation from Home, load older messages when scrolling up, minimum password length of 8 characters on registration.

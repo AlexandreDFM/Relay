@@ -1,14 +1,7 @@
 # The session survives an app restart; logging out also survives one.
 appId: dev.relay.app
 ---
-- stopApp
-- launchApp:
-    arguments:
-      AppleLanguages: "(en)"
-      AppleLocale: en_US
-- extendedWaitUntil:
-    visible: "(?i)online · .*"
-    timeout: 20000
+- runFlow: relaunch.yaml
 - tapOn:
     id: tab.settings
 - tapOn: Log out

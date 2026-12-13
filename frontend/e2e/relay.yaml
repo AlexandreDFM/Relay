@@ -6,5 +6,6 @@ name: Relay mobile end-to-end
 - runFlow: flows/login.yaml
 - runFlow: flows/chat.yaml
 - runFlow: flows/direct-message.yaml
+- runFlow: flows/servers.yaml
 - runFlow: flows/account.yaml
 - runFlow: flows/session.yaml

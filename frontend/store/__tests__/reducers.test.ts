@@ -122,6 +122,29 @@ describe("applyEvent", () => {
         expect(created.patch.users?.[5].name).toBe("Neo");
     });
 
+    it("removes a member who left, and the whole server when it is us", () => {
+        const other = applyEvent(state(), { event: "server.member_left", data: { serverId: 3, userId: 1 } });
+        expect(other.patch.servers?.[3].members.map((m) => m.userId)).toEqual([0]);
+        expect(other.patch.channels?.[10].memberIds).toEqual([0]);
+
+        const us = applyEvent(state({ messages: { 10: [message(1)] }, activeChannelId: 10 }), {
+            event: "server.member_left",
+            data: { serverId: 3, userId: 0 },
+        });
+        expect(us.patch.servers?.[3]).toBeUndefined();
+        expect(us.patch.channels?.[10]).toBeUndefined();
+        expect(us.patch.messages?.[10]).toBeUndefined();
+        expect(us.patch.activeChannelId).toBeNull();
+    });
+
+    it("updates a member's role", () => {
+        const { patch } = applyEvent(state(), {
+            event: "server.member_updated",
+            data: { serverId: 3, userId: 1, role: "admin" },
+        });
+        expect(patch.servers?.[3].members.find((m) => m.userId === 1)?.role).toBe("admin");
+    });
+
     it("forgets a deleted user and reloads the lists", () => {
         const { patch, refresh } = applyEvent(state(), { event: "user.deleted", data: { userId: 1 } });
         expect(patch.users?.[1]).toBeUndefined();

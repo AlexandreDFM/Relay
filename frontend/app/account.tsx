@@ -1,7 +1,7 @@
 import { useFocusEffect } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useState } from "react";
-import { ActivityIndicator, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
+import { ActivityIndicator, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, View } from "react-native";
 
 import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { useColors } from "@/components/theme";
@@ -235,7 +235,11 @@ function DeleteSection() {
                     title={t("account.deleteButton")}
                     loading={busy}
                     disabled={!password}
-                    onPress={() => setConfirming(true)}
+                    onPress={() => {
+                        // On iOS a dialog opened while the keyboard is closing may never show.
+                        Keyboard.dismiss();
+                        setConfirming(true);
+                    }}
                 />
             </View>
             <Feedback text={error} />
