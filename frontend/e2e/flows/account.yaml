@@ -41,21 +41,31 @@ appId: dev.relay.app
     timeout: 15000
 - assertNotVisible: "Too many attempts.*"
 
-- scrollUntilVisible:
-    element:
-      id: account.delete-password
-- tapOn:
-    id: account.delete-password
-- inputText: bob new password
-# On iOS, close the keyboard first (on Android hideKeyboard would press Back).
-- runFlow:
-    when:
-      platform: iOS
+# The iOS simulator in CI can lose the text typed while its keyboard comes up: retry until the
+# password enables the button.
+- retry:
+    maxRetries: 2
     commands:
-      - hideKeyboard
-- scrollUntilVisible:
-    element:
-      id: account.delete
+      - scrollUntilVisible:
+          element:
+            id: account.delete-password
+      - tapOn:
+          id: account.delete-password
+      - waitForAnimationToEnd
+      - eraseText: 20
+      - inputText: bob new password
+      # On iOS, close the keyboard first (on Android hideKeyboard would press Back).
+      - runFlow:
+          when:
+            platform: iOS
+          commands:
+            - hideKeyboard
+      - scrollUntilVisible:
+          element:
+            id: account.delete
+      - assertVisible:
+          id: account.delete
+          enabled: true
 - tapOn:
     id: account.delete
 - extendedWaitUntil:
