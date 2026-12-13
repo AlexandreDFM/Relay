@@ -47,6 +47,12 @@ appId: dev.relay.app
 - tapOn:
     id: account.delete-password
 - inputText: bob new password
+# On iOS, close the keyboard first (on Android hideKeyboard would press Back).
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - hideKeyboard
 - scrollUntilVisible:
     element:
       id: account.delete
