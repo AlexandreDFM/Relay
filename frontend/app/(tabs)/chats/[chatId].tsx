@@ -1,5 +1,5 @@
 import Ionicons from "@expo/vector-icons/Ionicons";
-import { Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { Link, Stack, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -19,11 +19,19 @@ import { ConnectionBanner } from "@/components/ConnectionBanner";
 import { useColors } from "@/components/theme";
 import { ConfirmDialog, EmptyState } from "@/components/ui";
 import { localeOf, useT } from "@/lib/i18n";
-import { channelDisplayName, parseDate, type Message } from "@/lib/protocol";
+import { channelDisplayName, parseDate, type Message, userDisplayName } from "@/lib/protocol";
 import { usePreferences } from "@/store/preferences";
+import { type OutgoingMessage } from "@/store/reducers";
 import { useRelay } from "@/store/relay";
 
 const MAX_LENGTH = 4000;
+
+/** A row of the conversation: a stored message, or one of ours waiting for the server. */
+type Row = Message | OutgoingMessage;
+
+function isOutgoing(row: Row): row is OutgoingMessage {
+    return "status" in row;
+}
 
 export default function ChatScreen() {
     const t = useT();
@@ -37,10 +45,19 @@ export default function ChatScreen() {
     const users = useRelay((state) => state.users);
     const servers = useRelay((state) => state.servers);
     const messages = useRelay((state) => state.messages[channelId]);
+    const outbox = useRelay((state) => state.outbox[channelId]);
     const hasMore = useRelay((state) => state.hasMore[channelId] ?? false);
     const connection = useRelay((state) => state.connection);
-    const { loadMessages, loadOlderMessages, sendMessage, editMessage, deleteMessage, setActiveChannel } =
-        useRelay.getState();
+    const {
+        loadMessages,
+        loadOlderMessages,
+        sendMessage,
+        retryMessage,
+        discardMessage,
+        editMessage,
+        deleteMessage,
+        setActiveChannel,
+    } = useRelay.getState();
 
     const [draft, setDraft] = useState("");
     const [editing, setEditing] = useState<Message | null>(null);
@@ -73,8 +90,11 @@ export default function ChatScreen() {
             ? servers[channel.serverId]?.members.find((member) => member.userId === me?.id)?.role
             : undefined;
     const moderator = myRole === "owner" || myRole === "admin";
-    // Newest first, for the inverted list.
-    const items = useMemo(() => [...(messages ?? [])].reverse(), [messages]);
+    // Newest first, for the inverted list: messages waiting for the server come last in the conversation.
+    const items = useMemo<Row[]>(
+        () => [...[...(outbox ?? [])].reverse(), ...[...(messages ?? [])].reverse()],
+        [messages, outbox],
+    );
 
     const formatTime = (iso: string) =>
         parseDate(iso).toLocaleTimeString(localeOf(language), { hour: "2-digit", minute: "2-digit" });
@@ -119,11 +139,16 @@ export default function ChatScreen() {
     const submit = async () => {
         const content = draft;
         if (!content.trim() || sending) return;
-        setSending(true);
         setError(null);
+        if (!editing) {
+            // Queued: it shows right away and is sent when the server can be reached.
+            sendMessage(channelId, content);
+            setDraft("");
+            return;
+        }
+        setSending(true);
         try {
-            if (editing) await editMessage(editing.id, content);
-            else await sendMessage(channelId, content);
+            await editMessage(editing.id, content);
             setDraft("");
             setEditing(null);
         } catch (caught) {
@@ -156,17 +181,44 @@ export default function ChatScreen() {
     return (
         <KeyboardAvoidingView
             className="flex-1 bg-white dark:bg-slate-900"
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            // The screen starts below the (opaque) header: shift by its real height, not a fixed guess.
-            keyboardVerticalOffset={Platform.OS === "ios" ? headerHeight : 0}
+            // Android 15+ draws edge to edge, so the window no longer shrinks for the keyboard: pad on
+            // both platforms. The screen starts below the (opaque) header: shift by its real height.
+            behavior="padding"
+            keyboardVerticalOffset={headerHeight}
         >
-            <Stack.Screen options={{ title }} />
+            <Stack.Screen
+                options={{
+                    title,
+                    headerRight:
+                        channel.serverId !== null
+                            ? () => (
+                                  <Link
+                                      href={{
+                                          pathname: "/servers/[serverId]",
+                                          params: { serverId: channel.serverId! },
+                                      }}
+                                      asChild
+                                  >
+                                      <Pressable
+                                          testID="chat.server-settings"
+                                          accessibilityRole="button"
+                                          accessibilityLabel={t("servers.settings")}
+                                          hitSlop={8}
+                                          className="px-2"
+                                      >
+                                          <Ionicons name="settings-outline" size={22} color={colors.text} />
+                                      </Pressable>
+                                  </Link>
+                              )
+                            : undefined,
+                }}
+            />
             <ConnectionBanner />
 
             <FlatList
                 inverted
                 data={items}
-                keyExtractor={(message) => String(message.id)}
+                keyExtractor={(row) => (isOutgoing(row) ? `out:${row.clientId}` : String(row.id))}
                 // With the keyboard open, a long press on a message must open its actions instead of
                 // only closing the keyboard; scrolling the conversation closes it.
                 keyboardShouldPersistTaps="handled"
@@ -187,13 +239,56 @@ export default function ChatScreen() {
                     </View>
                 }
                 renderItem={({ item }) => {
+                    if (isOutgoing(item)) {
+                        const failed = item.status === "failed";
+                        return (
+                            <View className="my-1 max-w-[80%] self-end" testID={`chat.outgoing.${item.status}`}>
+                                <View
+                                    className={`rounded-2xl rounded-br-md px-3 py-2 ${failed ? "bg-red-600" : "bg-brand-500 opacity-60"}`}
+                                >
+                                    <Text className="text-white">{item.content}</Text>
+                                    <Text className="mt-1 text-right text-[10px] text-blue-100">
+                                        {failed
+                                            ? `${t("chats.sendFailed")}${item.error ? ` : ${item.error}` : ""}`
+                                            : t("chats.sending")}
+                                    </Text>
+                                </View>
+                                {failed ? (
+                                    <View className="mt-1 flex-row justify-end gap-4">
+                                        <Pressable
+                                            accessibilityRole="button"
+                                            testID="chat.outgoing.retry"
+                                            onPress={() => retryMessage(channelId, item.clientId)}
+                                            hitSlop={6}
+                                        >
+                                            <Text className="text-xs font-medium text-brand-500">
+                                                {t("chats.retry")}
+                                            </Text>
+                                        </Pressable>
+                                        <Pressable
+                                            accessibilityRole="button"
+                                            testID="chat.outgoing.discard"
+                                            onPress={() => discardMessage(channelId, item.clientId)}
+                                            hitSlop={6}
+                                        >
+                                            <Text className="text-xs font-medium text-red-600">
+                                                {t("chats.delete")}
+                                            </Text>
+                                        </Pressable>
+                                    </View>
+                                ) : null}
+                            </View>
+                        );
+                    }
                     const mine = item.authorId === me?.id;
                     const canDelete = mine || moderator;
                     return (
                         <View className={`my-1 max-w-[80%] ${mine ? "self-end" : "self-start"}`}>
                             {showAuthors && !mine ? (
                                 <Text className="mb-0.5 ml-2 text-xs font-medium text-slate-500 dark:text-slate-400">
-                                    {users[item.authorId]?.name ?? `#${item.authorId}`}
+                                    {users[item.authorId]
+                                        ? userDisplayName(users[item.authorId])
+                                        : t("common.deletedUser")}
                                 </Text>
                             ) : null}
                             <Pressable

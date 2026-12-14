@@ -108,6 +108,24 @@ TEST_CASE("authentication attempts are rate limited by address")
     CHECK(errorCode(h.call(elsewhere, "auth.login", { { "name", "x" }, { "password", "y" } })) == "UNAUTHORIZED");
 }
 
+TEST_CASE("password checks of a signed-in user are rate limited by account")
+{
+    Harness h;
+    Id alice = h.auth.registerUser("Alice", "long password").id;
+    SessionState session;
+    session.remoteAddress = "203.0.113.7";
+    session.userId = alice;
+    std::string last;
+    for (int i = 0; i < 6; ++i)
+        last = errorCode(h.call(session, "auth.delete", { { "password", "wrong password" } }));
+    CHECK(last == "RATE_LIMITED");
+
+    // The address keeps its own budget for logging in.
+    SessionState signedOut;
+    signedOut.remoteAddress = "203.0.113.7";
+    CHECK(errorCode(h.call(signedOut, "auth.login", { { "name", "Alice" }, { "password", "long password" } })) == "OK");
+}
+
 TEST_CASE("a session sending too fast is slowed down")
 {
     Harness h;
@@ -116,4 +134,31 @@ TEST_CASE("a session sending too fast is slowed down")
     for (int i = 0; i < 60; ++i)
         last = errorCode(h.call(session, "server.list"));
     CHECK(last == "RATE_LIMITED");
+}
+
+TEST_CASE("user.update validates the profile and tells the others")
+{
+    Harness h;
+    SessionState session;
+    h.call(session, "auth.register", { { "name", "Alice" }, { "password", "long password" } });
+    h.call(session, "auth.login", { { "name", "Alice" }, { "password", "long password" } });
+
+    auto frame = json::serialize(json::object { { "id", "p" }, { "type", "user.update" },
+        { "payload", { { "displayName", "  Alice L. " }, { "statusText", "Here" } } } });
+    auto result = h.router.handle(session, frame);
+    auto reply = json::parse(result.reply).as_object();
+    REQUIRE(errorCode(reply) == "OK");
+    CHECK(reply.at("data").at("user").at("displayName") == "Alice L.");
+    CHECK(reply.at("data").at("user").at("avatar").is_null());
+    REQUIRE(result.events.size() == 1);
+    auto event = json::parse(result.events[0].frame).as_object();
+    CHECK(event.at("event") == "user.updated");
+    CHECK(event.at("data").at("user").at("statusText") == "Here");
+
+    CHECK(errorCode(h.call(session, "user.update", { { "avatar", "javascript:alert(1)" } })) == "BAD_REQUEST");
+    CHECK(errorCode(h.call(session, "user.update", { { "displayName", 42 } })) == "BAD_REQUEST");
+    CHECK(errorCode(h.call(session, "user.update", { { "statusText", std::string(129, 'a') } })) == "BAD_REQUEST");
+    auto cleared = h.call(session, "user.update", { { "displayName", nullptr } });
+    CHECK(cleared.at("data").at("user").at("displayName").is_null());
+    CHECK(cleared.at("data").at("user").at("statusText") == "Here");
 }

@@ -1,0 +1,103 @@
+# Profile: Bob sets a display name and a status, then removes them.
+# The on-screen keyboard covers the bottom of the screen, and hideKeyboard presses Back on Android:
+# every element is scrolled to before it is used. The iOS simulator can lose a tap or the last
+# character while its keyboard moves: each field is typed again until it holds the expected text.
+appId: dev.relay.app
+---
+- runFlow: relaunch.yaml
+- tapOn:
+    id: tab.profile
+
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: profile.displayName
+      - tapOn:
+          id: profile.displayName
+      - waitForAnimationToEnd
+      - eraseText: 40
+      - inputText: Bob Martin
+      - assertVisible: "Bob Marti(n)?"
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: profile.status
+      - tapOn:
+          id: profile.status
+      - waitForAnimationToEnd
+      - eraseText: 40
+      - inputText: Testing Relay
+      - assertVisible: "Testing Rela(y)?"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - hideKeyboard
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: profile.save
+      - tapOn:
+          id: profile.save
+      - scrollUntilVisible:
+          element: "Profile saved"
+          timeout: 10000
+- scrollUntilVisible:
+    element:
+      id: profile.photo
+    direction: UP
+- assertVisible: "@Bob"
+- takeScreenshot: screenshots/11-profile
+
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: profile.displayName
+      - tapOn:
+          id: profile.displayName
+      - waitForAnimationToEnd
+      - eraseText: 40
+      # The field only: the header still shows the saved profile.
+      - assertNotVisible:
+          id: profile.displayName
+          text: "Bob Marti(n)?"
+- retry:
+    maxRetries: 2
+    commands:
+      - scrollUntilVisible:
+          element:
+            id: profile.status
+      - tapOn:
+          id: profile.status
+      - waitForAnimationToEnd
+      - eraseText: 40
+      # The field only: the header still shows the saved profile.
+      - assertNotVisible:
+          id: profile.status
+          text: "Testing Rela(y)?"
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - hideKeyboard
+- scrollUntilVisible:
+    element:
+      id: profile.save
+- tapOn:
+    id: profile.save
+- scrollUntilVisible:
+    element:
+      id: profile.photo
+    direction: UP
+# Without a display name, the account name shows alone.
+- extendedWaitUntil:
+    notVisible: "@Bob"
+    timeout: 10000

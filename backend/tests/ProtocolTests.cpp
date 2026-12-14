@@ -85,4 +85,21 @@ TEST_CASE("names, passwords and messages are validated")
     CHECK(throwsCode([] { validateMessage(" \r\n "); }, ErrorCode::BadRequest));
     CHECK(throwsCode([] { validateMessage(std::string("a\0b", 3)); }, ErrorCode::BadRequest));
     CHECK(throwsCode([] { validateMessage(std::string(limits::maxMessage + 1, 'a')); }, ErrorCode::BadRequest));
+
+    CHECK(validateClientId("m-1_aZ") == "m-1_aZ");
+    CHECK(throwsCode([] { validateClientId(""); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateClientId("a b"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateClientId(std::string(limits::maxClientId + 1, 'a')); }, ErrorCode::BadRequest));
+}
+
+TEST_CASE("profile pictures are small base64 data URLs of images")
+{
+    CHECK(validateAvatar("data:image/jpeg;base64,/9j/4AAQ==") == "data:image/jpeg;base64,/9j/4AAQ==");
+    CHECK(validateAvatar("data:image/png;base64,iVBORw0K") == "data:image/png;base64,iVBORw0K");
+    CHECK(throwsCode([] { validateAvatar("https://example.com/me.jpg"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateAvatar("data:image/svg+xml;base64,PHN2Zz4="); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateAvatar("data:image/jpeg;base64,"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateAvatar("data:image/jpeg;base64,<script>"); }, ErrorCode::BadRequest));
+    CHECK(throwsCode([] { validateAvatar("data:image/jpeg;base64," + std::string(limits::maxAvatar, 'A')); },
+        ErrorCode::BadRequest));
 }

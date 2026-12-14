@@ -1,5 +1,17 @@
 import type { Channel, Message, RelayEvent, Server, User } from "@/lib/protocol";
 
+/** A message written by the user and not yet confirmed by the server. */
+export interface OutgoingMessage {
+    /** Sent as message.send's clientId: the server stores the message once, however many times it is sent. */
+    clientId: string;
+    channelId: number;
+    content: string;
+    createdAt: string;
+    /** "sending": waits for the server (and for the connection); "failed": refused, retried by hand. */
+    status: "sending" | "failed";
+    error?: string;
+}
+
 export interface Notification {
     id: string;
     channelId: number;
@@ -18,6 +30,8 @@ export interface DataState {
     messages: Record<number, Message[]>;
     /** Whether older messages remain on the server, by channel id. */
     hasMore: Record<number, boolean>;
+    /** Messages not yet confirmed by the server, by channel id, oldest first. */
+    outbox: Record<number, OutgoingMessage[]>;
     unread: Record<number, number>;
     notifications: Notification[];
     activeChannelId: number | null;
@@ -30,6 +44,7 @@ export const emptyData: DataState = {
     channels: {},
     messages: {},
     hasMore: {},
+    outbox: {},
     unread: {},
     notifications: [],
     activeChannelId: null,
@@ -64,12 +79,26 @@ export function mergeMessages(list: Message[] | undefined, page: Message[]): Mes
     return page.reduce((messages, message) => upsertMessage(messages, message), list ?? []);
 }
 
+/** Removes a message from the outbox (confirmed, or discarded by the user). */
+export function withoutOutgoing(
+    outbox: Record<number, OutgoingMessage[]>,
+    channelId: number,
+    clientId: string,
+): Record<number, OutgoingMessage[]> {
+    const list = outbox[channelId];
+    if (!list?.some((m) => m.clientId === clientId)) return outbox;
+    const rest = list.filter((m) => m.clientId !== clientId);
+    if (rest.length) return { ...outbox, [channelId]: rest };
+    return omit(outbox, channelId);
+}
+
 /** Removes the state of deleted channels. */
 function withoutChannels(state: DataState, channelIds: number[]): Partial<DataState> {
     return {
         channels: omit(state.channels, ...channelIds),
         messages: omit(state.messages, ...channelIds),
         hasMore: omit(state.hasMore, ...channelIds),
+        outbox: omit(state.outbox, ...channelIds),
         unread: omit(state.unread, ...channelIds),
         notifications: state.notifications.filter((n) => !channelIds.includes(n.channelId)),
         activeChannelId:
@@ -96,6 +125,9 @@ export function applyEvent(state: DataState, event: RelayEvent): { patch: Partia
                 };
 
             const fromSomeoneElse = message.authorId !== state.user?.id;
+            // Our own message, confirmed by its event before the reply arrived.
+            if (!fromSomeoneElse && message.clientId)
+                patch.outbox = withoutOutgoing(state.outbox, message.channelId, message.clientId);
             if (event.event === "message.created" && fromSomeoneElse && state.activeChannelId !== message.channelId) {
                 patch.unread = { ...state.unread, [message.channelId]: (state.unread[message.channelId] ?? 0) + 1 };
                 patch.notifications = [
@@ -176,6 +208,56 @@ export function applyEvent(state: DataState, event: RelayEvent): { patch: Partia
             };
         }
 
+        case "server.member_left": {
+            const { serverId, userId } = event.data;
+            const server = state.servers[serverId];
+            const serverChannels = Object.values(state.channels).filter((channel) => channel.serverId === serverId);
+            // We left or were removed: the server and its channels go away.
+            if (userId === state.user?.id)
+                return {
+                    patch: {
+                        ...withoutChannels(
+                            state,
+                            serverChannels.map((channel) => channel.id),
+                        ),
+                        servers: omit(state.servers, serverId),
+                    },
+                    refresh: false,
+                };
+            if (!server) return { patch: {}, refresh: false };
+            const channels = { ...state.channels };
+            for (const channel of serverChannels)
+                channels[channel.id] = { ...channel, memberIds: channel.memberIds.filter((id) => id !== userId) };
+            return {
+                patch: {
+                    servers: {
+                        ...state.servers,
+                        [serverId]: { ...server, members: server.members.filter((m) => m.userId !== userId) },
+                    },
+                    channels,
+                },
+                refresh: false,
+            };
+        }
+
+        case "server.member_updated": {
+            const { serverId, userId, role } = event.data;
+            const server = state.servers[serverId];
+            if (!server) return { patch: {}, refresh: false };
+            return {
+                patch: {
+                    servers: {
+                        ...state.servers,
+                        [serverId]: {
+                            ...server,
+                            members: server.members.map((m) => (m.userId === userId ? { ...m, role } : m)),
+                        },
+                    },
+                },
+                refresh: false,
+            };
+        }
+
         case "presence.updated": {
             const { userId, online } = event.data;
             const user = state.users[userId];
@@ -184,8 +266,23 @@ export function applyEvent(state: DataState, event: RelayEvent): { patch: Partia
             return { patch, refresh: false };
         }
 
+        case "user.deleted":
+            // Servers and channels lose a member: reload them.
+            return { patch: { users: omit(state.users, event.data.userId) }, refresh: true };
+
         case "user.created":
             return { patch: { users: { ...state.users, [event.data.user.id]: event.data.user } }, refresh: false };
+
+        case "user.updated": {
+            const { user } = event.data;
+            // Presence has its own event: keep the one already known.
+            const known = state.users[user.id];
+            const patch: Partial<DataState> = {
+                users: { ...state.users, [user.id]: known ? { ...user, online: known.online } : user },
+            };
+            if (state.user?.id === user.id) patch.user = { ...user, online: state.user.online };
+            return { patch, refresh: false };
+        }
 
         default:
             return { patch: {}, refresh: false };

@@ -70,7 +70,10 @@ ChannelKind parseChannelKind(std::string_view text)
 
 json::object toJson(const User& user, bool online)
 {
-    return { { "id", user.id }, { "name", user.name }, { "online", online } };
+    auto optional
+        = [](const std::optional<std::string>& text) { return text ? json::value(*text) : json::value(nullptr); };
+    return { { "id", user.id }, { "name", user.name }, { "displayName", optional(user.displayName) },
+        { "avatar", optional(user.avatar) }, { "statusText", optional(user.statusText) }, { "online", online } };
 }
 
 json::object toJson(const Server& server)
@@ -94,9 +97,12 @@ json::object toJson(const Channel& channel)
 
 json::object toJson(const Message& message)
 {
-    return { { "id", message.id }, { "channelId", message.channelId }, { "authorId", message.authorId },
+    json::object object { { "id", message.id }, { "channelId", message.channelId }, { "authorId", message.authorId },
         { "content", message.content }, { "createdAt", message.createdAt },
         { "editedAt", optional(message.editedAt) } };
+    if (message.clientId)
+        object["clientId"] = *message.clientId;
+    return object;
 }
 
 json::object toJson(const Invite& invite)

@@ -114,6 +114,14 @@ async function main() {
     const users = await bob.request("user.list");
     check(users.ok && users.data.users.find((u) => u.id === 1)?.online === true, "user list shows presence");
 
+    // Profile: the change reaches the others; the picture must be an image data URL.
+    const avatar = "data:image/png;base64,iVBORw0KGgo=";
+    const profile = await bob.request("user.update", { displayName: "Bob M.", avatar, statusText: "Testing" });
+    check(profile.ok && profile.data.user.displayName === "Bob M." && profile.data.user.avatar === avatar, "Bob changes his profile");
+    const updated = await bill.waitEvent((e) => e.event === "user.updated" && e.data.user.name === "Bob");
+    check(updated?.data.user.statusText === "Testing", "Bill sees Bob's new profile");
+    check(code(await bob.request("user.update", { avatar: "https://example.com/x.png" })) === "BAD_REQUEST", "a picture must be a data URL");
+
     // A new connection resumes the session with the token, without the password.
     const bobPhone = await new Client("bob-phone").connect();
     const resumed = await bobPhone.request("auth.resume", { token: bobLogin.data.token });
@@ -138,6 +146,17 @@ async function main() {
         (await bobPhone.waitEvent((e) => e.event === "message.created" && e.data.message.id === sent.data.message.id)) !== null,
         "Bob's other device receives it too",
     );
+
+    // Sent again after a lost reply: same message, no second event.
+    const first = await bob.request("message.send", { channelId: general.id, content: "once", clientId: "smoke-1" });
+    const retry = await bob.request("message.send", { channelId: general.id, content: "once", clientId: "smoke-1" });
+    check(first.ok && retry.ok && retry.data.message.id === first.data.message.id, "a message sent again is stored once");
+    await bill.waitEvent((e) => e.event === "message.created" && e.data.message.id === first.data.message.id);
+    check(
+        bill.events.filter((e) => e.event === "message.created" && e.data.message.clientId === "smoke-1").length === 1,
+        "a message sent again is announced once",
+    );
+    check(code(await bob.request("message.send", { channelId: general.id, content: "x", clientId: "a b" })) === "BAD_REQUEST", "invalid clientId refused");
 
     const edited = await bob.request("message.edit", { messageId: sent.data.message.id, content: "edited" });
     check(edited.ok && edited.data.message.editedAt !== null, "Bob edits his message");
@@ -173,6 +192,26 @@ async function main() {
     check(channel.ok, "owner creates a channel");
     check((await bill.waitEvent((e) => e.event === "channel.created" && e.data.channel.id === channel.data.channel.id)) !== null, "channel event");
 
+    // ---- Members and roles ----
+    check(code(await bill.request("member.setRole", { serverId, userId: 2, role: "admin" })) === "FORBIDDEN", "members cannot give roles");
+    check((await bob.request("member.setRole", { serverId, userId: 1, role: "admin" })).ok, "owner makes Bill an admin");
+    check(
+        (await bill.waitEvent((e) => e.event === "server.member_updated" && e.data.userId === 1 && e.data.role === "admin")) !== null,
+        "role change event",
+    );
+    check(code(await bill.request("member.remove", { serverId, userId: 0 })) === "FORBIDDEN", "an admin cannot remove the owner");
+    check(code(await bob.request("server.leave", { serverId })) === "BAD_REQUEST", "the owner cannot leave");
+    check((await bill.request("server.leave", { serverId })).ok, "Bill leaves the server");
+    check((await bob.waitEvent((e) => e.event === "server.member_left" && e.data.userId === 1)) !== null, "member left event");
+    const back = await bob.request("invite.create", { serverId });
+    await bill.request("invite.accept", { code: back.data.invite.code });
+    check((await bob.request("member.remove", { serverId, userId: 1 })).ok, "owner removes Bill");
+    check(
+        (await bill.waitEvent((e) => e.event === "server.member_left" && e.data.userId === 1)) !== null,
+        "the removed member is told",
+    );
+    await bill.request("invite.accept", { code: (await bob.request("invite.create", { serverId })).data.invite.code });
+
     // ---- Direct messages ----
     const dm = await bob.request("dm.open", { userIds: [2] });
     check(dm.ok && dm.data.channel.kind === "dm", "direct message opened");
@@ -201,10 +240,41 @@ async function main() {
     check(code(await revoked.request("auth.resume", { token: bobLogin.data.token })) === "UNAUTHORIZED", "revoked token refused");
     revoked.close();
 
+    // ---- Account: sessions, password change and deletion close the other devices ----
+    const carol = await new Client("carol").connect();
+    const carolPhone = await new Client("carol-phone").connect();
+    const carolName = `Carol${Date.now() % 100000}`;
+    check((await carol.request("auth.register", { name: carolName, password: "carol password" })).ok, "Carol registers");
+    await carol.request("auth.login", { name: carolName, password: "carol password", device: "laptop" });
+    const phoneLogin = await carolPhone.request("auth.login", { name: carolName, password: "carol password", device: "phone" });
+    const sessions = await carol.request("session.list");
+    check(
+        sessions.ok && sessions.data.sessions.length === 2 && sessions.data.sessions.filter((x) => x.current).length === 1,
+        "sessions listed, the current one marked",
+    );
+    const phoneClosed = new Promise((resolve) => carolPhone.ws.addEventListener("close", () => resolve(true)));
+    check(
+        code(await carol.request("auth.password", { currentPassword: "wrong password", newPassword: "carol new password" })) === "UNAUTHORIZED",
+        "password change needs the current password",
+    );
+    check((await carol.request("auth.password", { currentPassword: "carol password", newPassword: "carol new password" })).ok, "password changed");
+    check(await Promise.race([phoneClosed, new Promise((r) => setTimeout(() => r(false), 2000))]), "the other device is disconnected");
+    const phoneAgain = await new Client("carol-phone-2").connect();
+    check(code(await phoneAgain.request("auth.resume", { token: phoneLogin.data.token })) === "UNAUTHORIZED", "its session is revoked");
+    phoneAgain.close();
+
+    check(code(await carol.request("auth.delete", { password: "carol password" })) === "UNAUTHORIZED", "deletion needs the password");
+    check((await carol.request("auth.delete", { password: "carol new password" })).ok, "account deleted");
+    check(code(await carol.request("server.list")) === "UNAUTHORIZED", "the deleting connection is signed out");
+    check((await bob.waitEvent((e) => e.event === "user.deleted")) !== null, "others are told");
+    carol.close();
+
     // ---- Fuzz: random requests from a fresh session, the server must keep answering ----
-    const types = ["server.list", "server.create", "server.delete", "invite.create", "invite.accept", "channel.list",
-        "channel.create", "channel.delete", "dm.open", "message.list", "message.send", "message.edit", "message.delete", "user.list", "x"];
-    const keys = ["serverId", "channelId", "messageId", "name", "content", "code", "before", "limit", "userIds", "maxUses"];
+    const types = ["session.list", "session.revoke", "server.leave", "member.remove", "member.setRole", "server.list", "server.create",
+        "server.delete", "invite.create", "invite.accept", "channel.list", "channel.create", "channel.delete", "dm.open", "message.list",
+        "message.send", "message.edit", "message.delete", "user.list", "user.update", "x"];
+    const keys = ["displayName", "avatar", "statusText", "sessionId", "userId", "role", "serverId", "channelId", "messageId", "name",
+        "content", "code", "before", "limit", "userIds", "maxUses"];
     const values = () => [0, 1, -1, 2 ** 63, 1.5, "", "x".repeat(70), null, [], [1, 2], {}, true][Math.floor(Math.random() * 12)];
     const deadline = Date.now() + fuzzSeconds * 1000;
     let sentFrames = 0;

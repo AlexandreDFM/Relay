@@ -72,6 +72,14 @@ void SessionRegistry::sendToAuthenticated(const std::string& frame, const Sessio
             session->send(frame);
 }
 
+void SessionRegistry::closeSessions(Id userId, const std::vector<std::string>& tokenHashes) const
+{
+    for (const auto& session : snapshot())
+        if (session->userId() == userId
+            && std::find(tokenHashes.begin(), tokenHashes.end(), session->tokenHash()) != tokenHashes.end())
+            session->close();
+}
+
 void SessionRegistry::closeAll() const
 {
     for (const auto& session : snapshot())

@@ -16,7 +16,8 @@ namespace {
     constexpr std::size_t inviteCodeLength = 12;
 
     constexpr std::string_view channelColumns = "c.id, c.server_id, c.kind, c.name, c.position, c.created_at";
-    constexpr std::string_view messageColumns = "id, channel_id, author_id, content, created_at, edited_at";
+    constexpr std::string_view messageColumns
+        = "id, channel_id, author_id, content, created_at, edited_at, client_id";
 
     Channel readChannel(const db::Statement& row)
     {
@@ -32,7 +33,8 @@ namespace {
 
     Message readMessage(const db::Statement& row)
     {
-        return { row.integer(0), row.integer(1), row.integer(2), row.text(3), row.text(4), row.optionalText(5) };
+        return { row.integer(0), row.integer(1), row.integer(2), row.text(3), row.text(4), row.optionalText(5),
+            row.optionalText(6) };
     }
 
     Error channelNotFound()
@@ -253,6 +255,77 @@ DeletedServer ChatService::deleteServer(Id userId, Id serverId)
     return deleted;
 }
 
+// ---- Members ----
+
+void ChatService::dropMember(Id serverId, Id memberId)
+{
+    _db.transaction([&] {
+        auto remove = _db.prepare("DELETE FROM server_members WHERE server_id = ?1 AND user_id = ?2");
+        remove.bind(1, serverId).bind(2, memberId);
+        remove.run();
+        auto reads = _db.prepare("DELETE FROM channel_members WHERE user_id = ?2 AND channel_id IN (SELECT id FROM "
+                                 "channels WHERE server_id = ?1)");
+        reads.bind(1, serverId).bind(2, memberId);
+        reads.run();
+    });
+}
+
+MemberChange ChatService::leaveServer(Id userId, Id serverId)
+{
+    auto lock = _db.lock();
+    auto role = roleIn(serverId, userId);
+    if (!role)
+        throw serverNotFound();
+    if (role == Role::Owner)
+        throw Error(ErrorCode::BadRequest, "the owner cannot leave the server: delete it instead");
+
+    MemberChange change { serverId, userId, *role, memberIds(loadMembers(serverId)) };
+    dropMember(serverId, userId);
+    return change;
+}
+
+MemberChange ChatService::removeMember(Id userId, Id serverId, Id memberId)
+{
+    auto lock = _db.lock();
+    auto role = roleIn(serverId, userId);
+    if (!role)
+        throw serverNotFound();
+    if (memberId == userId)
+        throw Error(ErrorCode::BadRequest, "use server.leave to leave a server");
+    auto target = roleIn(serverId, memberId);
+    if (!target)
+        throw Error(ErrorCode::NotFound, "member not found");
+    const bool allowed = role == Role::Owner || (role == Role::Admin && target == Role::Member);
+    if (!allowed)
+        throw Error(ErrorCode::Forbidden, "only the owner, or an admin for plain members, can remove a member");
+
+    MemberChange change { serverId, memberId, *target, memberIds(loadMembers(serverId)) };
+    dropMember(serverId, memberId);
+    return change;
+}
+
+MemberChange ChatService::setRole(Id userId, Id serverId, Id memberId, Role role)
+{
+    auto lock = _db.lock();
+    auto own = roleIn(serverId, userId);
+    if (!own)
+        throw serverNotFound();
+    if (own != Role::Owner)
+        throw Error(ErrorCode::Forbidden, "only the server owner can change roles");
+    if (role == Role::Owner)
+        throw Error(ErrorCode::BadRequest, "role must be admin or member");
+    auto target = roleIn(serverId, memberId);
+    if (!target)
+        throw Error(ErrorCode::NotFound, "member not found");
+    if (target == Role::Owner)
+        throw Error(ErrorCode::BadRequest, "the owner's role cannot change");
+
+    auto update = _db.prepare("UPDATE server_members SET role = ?3 WHERE server_id = ?1 AND user_id = ?2");
+    update.bind(1, serverId).bind(2, memberId).bind(3, toString(role));
+    update.run();
+    return { serverId, memberId, role, memberIds(loadMembers(serverId)) };
+}
+
 // ---- Invites ----
 
 Invite ChatService::createInvite(
@@ -427,18 +500,32 @@ MessagePage ChatService::messages(Id userId, Id channelId, std::optional<Id> bef
     return page;
 }
 
-PostedMessage ChatService::sendMessage(Id userId, Id channelId, const std::string& content)
+PostedMessage ChatService::sendMessage(
+    Id userId, Id channelId, const std::string& content, std::optional<std::string> clientId)
 {
     auto lock = _db.lock();
     Channel channel = readableChannel(userId, channelId);
 
-    Message message { 0, channelId, userId, content, nowIso8601(), std::nullopt };
-    auto insert
-        = _db.prepare("INSERT INTO messages (channel_id, author_id, content, created_at) VALUES (?1, ?2, ?3, ?4)");
+    if (clientId) {
+        auto existing = _db.prepare(
+            std::format("SELECT {} FROM messages WHERE author_id = ?1 AND client_id = ?2", messageColumns));
+        existing.bind(1, userId).bind(2, std::string_view(*clientId));
+        if (existing.step()) {
+            Message message = readMessage(existing);
+            if (message.channelId != channelId)
+                throw Error(ErrorCode::BadRequest, "clientId is already used in another channel");
+            return { std::move(message), std::move(channel.memberIds), true };
+        }
+    }
+
+    Message message { 0, channelId, userId, content, nowIso8601(), std::nullopt, clientId };
+    auto insert = _db.prepare("INSERT INTO messages (channel_id, author_id, content, created_at, client_id) "
+                              "VALUES (?1, ?2, ?3, ?4, ?5)");
     insert.bind(1, channelId)
         .bind(2, userId)
         .bind(3, std::string_view(content))
-        .bind(4, std::string_view(message.createdAt));
+        .bind(4, std::string_view(message.createdAt))
+        .bind(5, clientId);
     insert.run();
     message.id = _db.lastInsertId();
     return { std::move(message), std::move(channel.memberIds) };

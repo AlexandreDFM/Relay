@@ -77,6 +77,8 @@ Config Config::fromEnvironment()
                                      : static_cast<unsigned>(parseNumber(threads, "RELAY_THREADS", 256));
     if (config.threads == 0)
         config.threads = 1;
+    config.authThreads
+        = std::max(1u, static_cast<unsigned>(parseNumber(env("RELAY_AUTH_THREADS", "2"), "RELAY_AUTH_THREADS", 64)));
 
     return config;
 }

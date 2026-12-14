@@ -15,6 +15,11 @@ struct User {
     Id id = 0;
     std::string name;
     std::string createdAt;
+    /// Profile, chosen by the user; absent when not set.
+    std::optional<std::string> displayName;
+    /// A small picture, as a data URL (see validateAvatar).
+    std::optional<std::string> avatar;
+    std::optional<std::string> statusText;
 };
 
 enum class Role : std::uint8_t { Owner, Admin, Member };
@@ -58,6 +63,8 @@ struct Message {
     std::string content;
     std::string createdAt;
     std::optional<std::string> editedAt;
+    /// Id chosen by the sending client (see message.send), if any.
+    std::optional<std::string> clientId;
 };
 
 struct Invite {

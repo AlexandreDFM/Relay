@@ -29,6 +29,10 @@ public:
     /// Sends a frame to every authenticated session, except one session.
     void sendToAuthenticated(const std::string& frame, const Session* except = nullptr) const;
 
+    /// Closes the open sessions of a user that use one of these tokens (revoked tokens): their
+    /// clients reconnect and find the session revoked.
+    void closeSessions(Id userId, const std::vector<std::string>& tokenHashes) const;
+
     std::size_t size() const;
     void closeAll() const;
 

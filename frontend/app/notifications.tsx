@@ -3,7 +3,7 @@ import { FlatList, Pressable, Text, View } from "react-native";
 
 import { Avatar, Button, EmptyState } from "@/components/ui";
 import { localeOf, useT } from "@/lib/i18n";
-import { channelDisplayName, parseDate } from "@/lib/protocol";
+import { channelDisplayName, parseDate, userDisplayName } from "@/lib/protocol";
 import { usePreferences } from "@/store/preferences";
 import { useRelay } from "@/store/relay";
 
@@ -24,7 +24,8 @@ export default function NotificationsScreen() {
                 keyExtractor={(notification) => notification.id}
                 ListEmptyComponent={<EmptyState>{t("notifications.empty")}</EmptyState>}
                 renderItem={({ item }) => {
-                    const author = users[item.authorId]?.name ?? `#${item.authorId}`;
+                    const authorUser = users[item.authorId];
+                    const author = authorUser ? userDisplayName(authorUser) : t("common.deletedUser");
                     const channel = channels[item.channelId];
                     return (
                         <Pressable

@@ -227,4 +227,37 @@ std::string validateMessage(std::string_view text)
     return std::string(text);
 }
 
+std::string validateClientId(std::string_view text)
+{
+    const bool valid
+        = !text.empty() && text.size() <= limits::maxClientId && std::all_of(text.begin(), text.end(), [](char c) {
+              return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_';
+          });
+    if (!valid)
+        throw Error(ErrorCode::BadRequest,
+            std::format("'clientId' must be 1 to {} letters, digits, '-' or '_'", limits::maxClientId));
+    return std::string(text);
+}
+
+std::string validateAvatar(std::string_view text)
+{
+    if (text.size() > limits::maxAvatar)
+        throw Error(ErrorCode::BadRequest, std::format("picture is too large (max {} bytes)", limits::maxAvatar));
+    std::string_view data = text;
+    bool known = false;
+    for (std::string_view prefix : { "data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64," })
+        if (data.starts_with(prefix)) {
+            data.remove_prefix(prefix.size());
+            known = true;
+            break;
+        }
+    const bool base64 = !data.empty() && std::all_of(data.begin(), data.end(), [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '+' || c == '/'
+            || c == '=';
+    });
+    if (!known || !base64)
+        throw Error(ErrorCode::BadRequest, "'avatar' must be a base64 data URL of a JPEG, PNG or WebP image");
+    return std::string(text);
+}
+
 } // namespace relay

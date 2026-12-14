@@ -38,12 +38,22 @@ struct MessagePage {
 struct PostedMessage {
     Message message;
     std::vector<Id> recipients; ///< every member of the channel
+    /// True when message.send found a message with the same client id: nothing was stored.
+    bool duplicate = false;
 };
 
 struct DeletedMessage {
     Id channelId = 0;
     Id messageId = 0;
     std::vector<Id> recipients;
+};
+
+/// A member who left, was removed, or got a new role.
+struct MemberChange {
+    Id serverId = 0;
+    Id userId = 0;
+    Role role = Role::Member; ///< the new role (setRole)
+    std::vector<Id> recipients; ///< the members before the change, the changed one included
 };
 
 struct DeletedServer {
@@ -70,6 +80,13 @@ public:
         Id userId, Id serverId, std::optional<std::int64_t> expiresInSeconds, std::optional<std::int64_t> maxUses);
     InviteAccepted acceptInvite(Id userId, std::string_view code);
 
+    /// Any member but the owner, who deletes the server instead.
+    MemberChange leaveServer(Id userId, Id serverId);
+    /// The owner removes anyone else; an admin removes plain members only.
+    MemberChange removeMember(Id userId, Id serverId, Id memberId);
+    /// Owner only: makes another member an admin or a plain member.
+    MemberChange setRole(Id userId, Id serverId, Id memberId, Role role);
+
     /// Owner or admin.
     Channel createChannel(Id userId, Id serverId, const std::string& name);
     /// Owner or admin; server channels only. Returns the deleted channel (with its former members).
@@ -79,7 +96,9 @@ public:
     DmOpened openDm(Id userId, std::vector<Id> otherUserIds);
 
     MessagePage messages(Id userId, Id channelId, std::optional<Id> before, std::size_t limit);
-    PostedMessage sendMessage(Id userId, Id channelId, const std::string& content);
+    /// With a client id already used by this user in this channel, returns that message (duplicate).
+    PostedMessage sendMessage(
+        Id userId, Id channelId, const std::string& content, std::optional<std::string> clientId = std::nullopt);
     /// Author only.
     PostedMessage editMessage(Id userId, Id messageId, const std::string& content);
     /// Author, or server owner/admin.
@@ -97,6 +116,8 @@ private:
     Channel readableChannel(Id userId, Id channelId);
     Message loadMessage(Id messageId);
     std::string uniqueInviteCode();
+    /// Removes a member from a server and its channels.
+    void dropMember(Id serverId, Id memberId);
 
     db::Database& _db;
 };

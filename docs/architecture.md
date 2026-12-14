@@ -33,7 +33,7 @@ flowchart LR
 | Module | Role |
 |---|---|
 | `net/Listener` | Accepts TCP connections. |
-| `net/Session` | One per connection: checks the `Origin` header on the upgrade, reads frames on its own strand, queues writes, and applies the per-connection rate limit. |
+| `net/Session` | One per connection: checks the `Origin` header on the upgrade, reads frames on its own strand, queues writes, and applies the per-connection rate limit. `auth.*` requests, which hash passwords, run on a small worker pool (`RELAY_AUTH_THREADS`) instead of the network threads. |
 | `net/SessionRegistry` | Tracks which users are connected, and sends events to them. |
 | `Router` | Decodes `{id, type, payload}`, checks authentication, calls the route, and turns exceptions into typed errors. |
 | `handlers/AuthHandlers`, `handlers/ChatHandlers` | Map request types (`auth.login`, `message.send`, …) to service calls and events. |

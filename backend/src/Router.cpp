@@ -2,6 +2,8 @@
 
 #include "relay/Log.hpp"
 
+#include <format>
+
 namespace relay {
 
 void Call::emit(std::vector<Id> recipients, std::string_view event, boost::json::object data)
@@ -43,7 +45,11 @@ RouteResult Router::handle(SessionState& session, std::string_view frame)
             throw Error(ErrorCode::BadRequest, "unknown request type");
         if (route->second.requiresAuth && !session.userId)
             throw Error(ErrorCode::Unauthorized, "not logged in");
-        if (route->second.authAttempt && !_services.authLimiter.allow(session.remoteAddress))
+        // Signed-in attempts (password change, account deletion) are counted per account, the
+        // others (register, login, resume) per client address.
+        if (route->second.authAttempt
+            && !_services.authLimiter.allow(
+                session.userId ? std::format("user:{}", *session.userId) : session.remoteAddress))
             throw Error(ErrorCode::RateLimited, "too many attempts, try again later");
 
         log::debug("{} user {} -> {}", session.remoteAddress, session.userId.value_or(-1), request.type);

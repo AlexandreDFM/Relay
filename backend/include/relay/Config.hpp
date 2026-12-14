@@ -22,6 +22,8 @@ struct Config {
     /// Accepted values of the WebSocket Origin header. Empty means any origin.
     std::vector<std::string> allowedOrigins;
     unsigned threads = 0;
+    /// Threads for the authentication requests, which hash passwords (slow and memory-hungry on purpose).
+    unsigned authThreads = 2;
     /// Read the client address from X-Forwarded-For (only behind a trusted reverse proxy).
     bool trustProxy = false;
     /// Lifetime of an unused session token, in days.
